@@ -1,8 +1,43 @@
 # 率土助手
 
+<<<<<<< HEAD
 《率土之滨》战场数据查看与分析工具。
 
 ## 问题反馈：QQ群 `1063894809`
+=======
+# stzb_watcher
+
+### 《率土之滨》Web + Android 双端战场数据平台
+
+从本地战场数据采集到态势研判、队伍研究、团队管理与战斗模拟，
+Web 与 Android 使用一致的数据口径和业务语义，覆盖同一套核心能力。
+
+![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)
+![Flask](https://img.shields.io/badge/Web-Flask%20%2B%20Vanilla%20JS-151515)
+![Android](https://img.shields.io/badge/Android-Kotlin%20%2B%20Compose-3DDC84?logo=android&logoColor=white)
+![JVM](https://img.shields.io/badge/Battle%20Engine-Kotlin%20%2F%20JVM%2017-7F52FF)
+![Tests](https://img.shields.io/badge/Tests-Node%20%2B%20Python%20%2B%20Chrome-2EA44F)
+
+[产品预览](#产品预览) · [核心能力](#核心能力) · [快速开始](#快速开始) · [常用功能](#常用功能) · [完整使用文档](docs/USER_GUIDE.md) · [项目结构](#项目结构)
+</div>
+
+---
+## 问题反馈：QQ群 1063894809
+
+## 双端产品
+
+`stzb_watcher` 将战场采集、实时部队、战报分析、玩家队伍、团队协作、积分考勤、
+阵容研究与战斗模拟整合为一套本地优先的数据平台。
+
+| Web | Android |
+|---|---|
+| 面向桌面宽屏的高密度指挥与多面板分析 | 面向移动设备的触控操作与本机运行 |
+| Flask API、SSE 与浏览器仪表盘 | VpnService、本地解析、SQLite 与 Compose |
+| 适合持续监控、横向比较与团队管理 | 适合随身采集、快速查看与移动决策 |
+
+两端的差异只在交互载体和运行方式。核心数据模型、业务口径、阵容语义与模拟结果
+保持一致，不区分主端与次端。
+>>>>>>> 74ca803 (Update README.md)
 
 ## 产品预览
 
