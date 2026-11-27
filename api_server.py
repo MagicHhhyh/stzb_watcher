@@ -3,6 +3,8 @@
 率土之滨 REST API 服务器
 提供所有统计数据接口，前端通过 fetch('/api/xxx') 访问
 """
+from runtime_output import configure_output
+configure_output()
 from flask import Flask, jsonify, request, Response, stream_with_context
 from flask_cors import CORS
 import sqlite3, json, os, time, threading, ast, sys, hmac
@@ -3583,6 +3585,15 @@ def api_hud_health():
             portrait_manifest,
         ),
     }
+    capture = sys.modules.get('scrapy_v2')
+    if capture is not None:
+        health = capture.get_capture_health()
+        components['capture'] = _health_component(
+            'live' if health['state'] == 'listening' else 'degraded',
+            '游戏抓包',
+            f"state={health['state']}; lastPacketAt={health['lastPacketAt']}; restarts={health['restarts']}",
+            **health,
+        )
     statuses = {component['status'] for component in components.values()}
     overall = (
         'degraded'

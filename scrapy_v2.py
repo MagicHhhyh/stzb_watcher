@@ -20,6 +20,8 @@ from collections import defaultdict
 from scapy.all import sniff, TCP, Raw
 import signal, sys
 import profile_manager
+from runtime_output import configure_output, safe_print as print
+configure_output()
 
 # ===== 配置 =====
 APP_DIR = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else os.path.dirname(os.path.abspath(__file__))
@@ -51,6 +53,21 @@ type_names  = {2: 'plaintext', 3: 'zlib', 5: 'xor'}
 
 # ===== TCP 流重组 =====
 stream_bufs = defaultdict(bytearray)
+_capture_health = {'state': 'idle', 'lastPacketAt': 0, 'restarts': 0, 'callbackErrors': 0, 'lastError': ''}
+
+
+def get_capture_health():
+    return dict(_capture_health)
+
+
+def capture_callback(packet):
+    _capture_health['lastPacketAt'] = time.time()
+    try:
+        process_packet(packet)
+    except Exception as error:
+        _capture_health['callbackErrors'] += 1
+        _capture_health['lastError'] = str(error)
+        print(f'[capture callback ERR] {type(error).__name__}: {error}')
 
 
 def ensure_dir(msg_type_hex):
@@ -474,21 +491,29 @@ def run_sniff():
             bpf = f'tcp and src port {GAME_PORT}'
             print(f'[sniff] 未绑定，广播监听: {bpf}')
         try:
+            _capture_health['state'] = 'listening'
             sniff(
                 filter=bpf,
-                prn=process_packet,
+                prn=capture_callback,
                 store=0,
                 promisc=False,
                 stop_filter=lambda p: _sniff_stop_event.is_set(),
             )
         except Exception as e:
+            _capture_health['lastError'] = str(e)
             print(f'[!] 抓取出错: {e}')
-            time.sleep(2)
+        except BaseException:
+            _capture_health['state'] = 'stopped'
+            raise
+        _capture_health['state'] = 'retrying'
+        _capture_health['restarts'] += 1
         if _sniff_stop_event.is_set():
             print('[sniff] IP 已绑定/变更，重启抓包...')
             time.sleep(0.5)
             continue
-        break
+        # Scapy 可能捕获 socket 内部异常后直接返回，不能因此永久结束抓包线程。
+        print('[sniff] 监听已退出，2 秒后自动重新启动')
+        time.sleep(2)
 
 
 # 延迟导入 realtime_writer，避免循环依赖
