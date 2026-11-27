@@ -99,11 +99,9 @@ def unsubscribe(q):
         except ValueError:
             pass
 
-try:
-    with open(os.path.join(RESOURCE_DIR, 'hero_scraper', 'output', 'heroes.json'), 'r', encoding='utf-8') as f:
-        HERO_NAMES = {str(h['id']): h['name'] for h in json.load(f) if h.get('id')}
-except:
-    HERO_NAMES = {}
+from game_catalog import hero_names
+HERO_NAMES = hero_names()
+
 
 def normalize_hero_id(hid):
     """将赛季武将ID转换为基础ID（13xxxx -> 10xxxx, 14xxxx -> 10xxxx）"""

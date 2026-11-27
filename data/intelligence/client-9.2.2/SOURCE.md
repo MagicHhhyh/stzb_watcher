@@ -1,5 +1,11 @@
 # Client 9.2.2 Intelligence Snapshot
 
+Current repository maintenance: the four CSV tables are generated from
+`battle-engine/src/main/resources/battle-config/` by
+`python scripts/sync_game_catalog.py --sync`; verify with `--check`.
+Do not hand-edit this snapshot independently. See [catalog maintenance](../../../docs/GAME_CATALOG.md).
+The original import provenance is retained below.
+
 This directory is a versioned, read-only subset of `/Users/bytedance/stzb` for
 STZB Watcher Web intelligence features.
 

@@ -1,4 +1,12 @@
-data/intelligence/**/*.csv whitespace=-blank-at-eol,-blank-at-eof
+data/intelligence/**/*.csv -text whitespace=-blank-at-eol,-blank-at-eof
+data/intelligence/**/*.json text eol=lf
+battle-engine/src/main/resources/battle-config/*.csv -text
+astzb/battle-engine-android/src/main/resources/battle-config/*.csv -text
+battle-engine/src/main/resources/battle-config/*.json text eol=lf
+astzb/battle-engine-android/src/main/resources/battle-config/*.json text eol=lf
+astzb/app/src/main/assets/herocfg.json text eol=lf
+astzb/app/src/main/assets/skillcfg.json text eol=lf
+astzb/app/src/main/assets/simulator_*_extra.json text eol=lf
 battle-engine/src/test/resources/assent/**/*.json whitespace=-blank-at-eol,-blank-at-eof
 static/vendor/** whitespace=-blank-at-eol,-blank-at-eof
 gradlew.bat text eol=crlf whitespace=-blank-at-eol

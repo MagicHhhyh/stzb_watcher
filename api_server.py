@@ -4264,6 +4264,12 @@ def add_no_cache_headers(resp):
     return resp
 
 
+@app.route('/api/catalog.js')
+def api_catalog_script():
+    from game_catalog import browser_script
+    return Response(browser_script(), mimetype='application/javascript')
+
+
 # ===== 静态文件 =====
 @app.route('/')
 def index():

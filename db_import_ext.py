@@ -13,11 +13,9 @@ DATA_ROOT = os.path.join(APP_DIR, 'decompressed_data_report')
 CAPTURE_ROOT = os.path.join(APP_DIR, 'capture_new')
 
 # 加载英雄名称映射
-try:
-    with open(os.path.join(RESOURCE_DIR, 'hero_scraper', 'output', 'heroes.json'),'r',encoding='utf-8') as f:
-        HERO_NAMES = {h['id']: h['name'] for h in json.load(f) if h.get('id')}
-except:
-    HERO_NAMES = {}
+from game_catalog import hero_names
+HERO_NAMES = {int(key): value for key, value in hero_names().items()}
+
 
 def normalize_hero_id(hid):
     """将赛季武将ID转换为基础ID（13xxxx -> 10xxxx, 14xxxx -> 10xxxx）"""

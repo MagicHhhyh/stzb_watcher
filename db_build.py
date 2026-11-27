@@ -13,19 +13,10 @@ DB_PATH = os.path.join(APP_DIR, 'stzb.db')
 DATA_ROOT = APP_DIR
 
 # 武将名称映射
-try:
-    with open(os.path.join(RESOURCE_DIR, 'hero_scraper', 'output', 'heroes.json'), 'r', encoding='utf-8') as f:
-        heroes_raw = json.load(f)
-    HERO_NAMES = {str(h['id']): h['name'] for h in heroes_raw if h.get('id') and h.get('name')}
-except:
-    HERO_NAMES = {}
+from game_catalog import hero_names, skill_names
+HERO_NAMES = hero_names()
+SKILL_NAMES = skill_names()
 
-try:
-    with open(os.path.join(RESOURCE_DIR, 'hero_scraper', 'output', 'skills_full.json'), 'r', encoding='utf-8') as f:
-        skills_raw = json.load(f)
-    SKILL_NAMES = {str(s['id']): s['name'] for s in skills_raw if s.get('id') and s.get('name')}
-except:
-    SKILL_NAMES = {}
 
 def normalize_hero_id(hid):
     """将赛季武将ID转换为基础ID（13xxxx -> 10xxxx, 14xxxx -> 10xxxx）"""
