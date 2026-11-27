@@ -5,12 +5,22 @@ realtime_writer.py
 同时维护内存事件队列，供 SSE 推送
 """
 import sqlite3, json, os, time, glob, threading, queue, sys
+import profile_manager
 from datetime import datetime
 from collections import deque
 from world_scene.parser import WorldSceneAssembler, parse_world_scene_packet
 from world_scene.state_store import WorldStateStore
 from world_scene.store import WorldSceneStore
 from battle_lineup_index import ensure_schema as ensure_lineup_index_schema, upsert_battle as upsert_lineup_index
+
+# 调试日志
+try:
+    from debug_parsing_logger import log_battle_parsing, log_army_parsing
+    DEBUG_PARSING_ENABLED = True
+except ImportError:
+    DEBUG_PARSING_ENABLED = False
+    def log_battle_parsing(*args, **kwargs): pass
+    def log_army_parsing(*args, **kwargs): pass
 
 APP_DIR      = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else os.path.dirname(os.path.abspath(__file__))
 RESOURCE_DIR = getattr(sys, '_MEIPASS', APP_DIR)
@@ -25,24 +35,28 @@ _writer_db_path = DB_PATH
 _writer_cap_dir = CAP_DIR
 _cap_dir_changed = False  # 切换账号时置 True，让 writer 重置 seen_files
 _default_world_scene_assembler = WorldSceneAssembler()
+_writer_generation = -1
 
 
 def _get_writer_db_path():
     """读取当前应使用的 db 路径和报文目录，切换时清空事件缓存"""
-    global _writer_db_path, _writer_cap_dir
+    global _writer_db_path, _writer_cap_dir, _writer_generation
+    selected = profile_manager.get_capture_profile()
+    if not selected:
+        return None
     try:
-        if os.path.exists(PROFILE_FILE):
-            with open(PROFILE_FILE, 'r', encoding='utf-8') as f:
-                p = json.load(f)
+        if selected:
+            p = selected
             new_path = p.get('db_path', DB_PATH)
             new_cap  = p.get('cap_dir', CAP_DIR)
             with _writer_db_lock:
-                if new_path != _writer_db_path:
+                if profile_manager.capture_generation() != _writer_generation:
                     global _cap_dir_changed
                     print(f'[writer] 切换数据库: {new_path}')
                     print(f'[writer] 切换报文目录: {new_cap}')
                     _writer_db_path = new_path
                     _writer_cap_dir = new_cap
+                    _writer_generation = profile_manager.capture_generation()
                     _cap_dir_changed = True
                     # 清空 SSE 回放缓存，避免新连接收到旧账号数据
                     with _event_lock:
@@ -125,7 +139,10 @@ FIGHT_TYPE_MAP = {0:'野战', 33:'大城', 80:'攻城', 27:'宝物', 1:'援军',
 
 
 def get_db():
-    conn = sqlite3.connect(_get_writer_db_path(), timeout=10)
+    db_path = _get_writer_db_path()
+    if not db_path:
+        raise RuntimeError('尚未在前端选择数据库，暂停采集入库')
+    conn = sqlite3.connect(db_path, timeout=10)
     conn.execute('PRAGMA journal_mode=WAL')
     conn.execute('PRAGMA synchronous=NORMAL')
     return conn
@@ -141,9 +158,11 @@ def extract_team_id(idu):
 
 
 def ensure_battles_v2_team_columns(conn):
-    """确保 battles_v2 存在攻守双方队伍id字段"""
+    """确保 battles_v2 存在攻守双方队伍id字段和武将字段"""
     cols = {r[1] for r in conn.execute('PRAGMA table_info(battles_v2)').fetchall()}
     changed = False
+
+    # 队伍ID字段
     if 'atk_team_id' not in cols:
         try:
             conn.execute('ALTER TABLE battles_v2 ADD COLUMN atk_team_id INTEGER DEFAULT 0')
@@ -156,6 +175,54 @@ def ensure_battles_v2_team_columns(conn):
             changed = True
         except sqlite3.OperationalError:
             pass
+
+    # 武将ID字段
+    for side in ['atk', 'def']:
+        for pos in [1, 2, 3]:
+            col = f'{side}_hero{pos}_id'
+            if col not in cols:
+                try:
+                    conn.execute(f'ALTER TABLE battles_v2 ADD COLUMN {col} INTEGER DEFAULT 0')
+                    changed = True
+                except sqlite3.OperationalError:
+                    pass
+
+    # 武将等级字段
+    for side in ['atk', 'def']:
+        for pos in [1, 2, 3]:
+            col = f'{side}_hero{pos}_level'
+            if col not in cols:
+                try:
+                    conn.execute(f'ALTER TABLE battles_v2 ADD COLUMN {col} INTEGER DEFAULT 0')
+                    changed = True
+                except sqlite3.OperationalError:
+                    pass
+
+    # 武将星级字段
+    for side in ['atk', 'def']:
+        for pos in [1, 2, 3]:
+            col = f'{side}_hero{pos}_star'
+            if col not in cols:
+                try:
+                    conn.execute(f'ALTER TABLE battles_v2 ADD COLUMN {col} INTEGER DEFAULT 0')
+                    changed = True
+                except sqlite3.OperationalError:
+                    pass
+
+    # 总星级字段
+    if 'atk_total_star' not in cols:
+        try:
+            conn.execute('ALTER TABLE battles_v2 ADD COLUMN atk_total_star INTEGER DEFAULT 0')
+            changed = True
+        except sqlite3.OperationalError:
+            pass
+    if 'def_total_star' not in cols:
+        try:
+            conn.execute('ALTER TABLE battles_v2 ADD COLUMN def_total_star INTEGER DEFAULT 0')
+            changed = True
+        except sqlite3.OperationalError:
+            pass
+
     if changed:
         conn.commit()
 
@@ -1259,6 +1326,14 @@ def parse_battle_0a(data, fpath):
                 'atk_heroes': atk_heroes,
                 'def_heroes': def_heroes,
             })
+
+            # 调试日志：记录战报解析过程
+            if DEBUG_PARSING_ENABLED:
+                try:
+                    log_battle_parsing(b, results[-1], fpath)
+                except Exception as log_err:
+                    pass  # 日志记录失败不影响主流程
+
         except Exception as e:
             continue
     return results
@@ -2460,19 +2535,25 @@ class RealtimeWriter:
         self.seen_files = set()   # 已处理文件路径
         self.stats = {'battles': 0, 'db_sync': 0, 'notifications': 0, 'errors': 0}
         self.world_scene_assembler = WorldSceneAssembler()
+        self._target_generation = profile_manager.capture_generation()
         _get_writer_db_path()  # 先更新 _writer_cap_dir 为当前账号目录
         self._load_seen_from_db()
 
     def _load_seen_from_db(self):
         """从 db 里读已导入的 source_file 名，避免重启后重复导入"""
+        if not profile_manager.get_capture_profile():
+            return
+        conn = None
         try:
             conn = get_db()
             rows = conn.execute('SELECT DISTINCT source_file FROM battles_v2 WHERE source_file IS NOT NULL').fetchall()
             for r in rows:
                 if r[0]:
                     self.seen_files.add(r[0])
-            conn.close()
         except: pass
+        finally:
+            if conn is not None:
+                conn.close()
         # 把 capture_new 里所有现存文件也标记为已处理（非 battles_v2 类型）
         # 避免重启时重复推送大量历史 battle_field/team_users 等事件
         try:
@@ -2485,7 +2566,11 @@ class RealtimeWriter:
         except: pass
         print(f'[writer] 已知文件 {len(self.seen_files)} 个')
 
+    @profile_manager.capture_synchronized
     def process_file(self, fpath, msg_type):
+        if not profile_manager.get_capture_profile():
+            return
+        self._reset_capture_target()
         basename = os.path.basename(fpath)
         if basename in self.seen_files:
             return
@@ -2777,11 +2862,26 @@ class RealtimeWriter:
         finally:
             conn.close()
 
+    def _reset_capture_target(self):
+        generation = profile_manager.capture_generation()
+        if generation != self._target_generation:
+            self._target_generation = generation
+            self.world_scene_assembler = WorldSceneAssembler()
+            self.seen_files.clear()
+            self.stats = {'battles': 0, 'db_sync': 0, 'notifications': 0, 'errors': 0}
+
+    @profile_manager.capture_synchronized
     def process_data(self, msg_type, data, fpath=''):
         """直接处理已解析的数据，供 scrapy_v2 实时调用"""
-        conn = get_db()
+        self._reset_capture_target()
+        try:
+            conn = get_db()
+        except RuntimeError:
+            return
         try:
             self._dispatch(conn, msg_type, data, fpath or f'live:{msg_type}')
+            if fpath:
+                self.seen_files.add(os.path.basename(fpath))
         except Exception as e:
             self.stats['errors'] += 1
             print(f'[ERR live] {msg_type}: {e}')
@@ -2907,7 +3007,11 @@ class RealtimeWriter:
             except Exception as e:
                 print(f'[battle_monitor_13a4 ERR] {e}')
 
+    @profile_manager.capture_synchronized
     def scan_once(self):
+        if not profile_manager.get_capture_profile():
+            return
+        self._reset_capture_target()
         # 如果禁用了文件扫描（scrapy_v2 实时推入模式），直接跳过
         if getattr(self, '_scan_disabled', False):
             return
@@ -2967,7 +3071,7 @@ class RealtimeWriter:
 
 def start_writer_thread():
     """在后台线程启动 writer"""
-    w = RealtimeWriter()
+    w = get_writer_instance()
     t = threading.Thread(target=w.run, daemon=True, name='realtime-writer')
     t.start()
     return w

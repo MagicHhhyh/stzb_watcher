@@ -1,4 +1,7 @@
 import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -7,9 +10,16 @@ import realtime_writer
 from test.test_world_scene_parser import world_payload
 
 
+@contextmanager
+def temporary_database():
+    # Windows 不允许 SQLite 重新打开仍被 NamedTemporaryFile 独占的文件。
+    with tempfile.TemporaryDirectory() as directory:
+        yield SimpleNamespace(name=str(Path(directory) / 'fixture.db'))
+
+
 class WorldSceneWriterIntegrationTest(unittest.TestCase):
     def test_process_data_persists_alliance_battle_reports(self):
-        with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
+        with temporary_database() as tmp:
             def connect():
                 conn = sqlite3.connect(tmp.name)
                 conn.row_factory = sqlite3.Row
@@ -135,7 +145,7 @@ class WorldSceneWriterIntegrationTest(unittest.TestCase):
                 conn.close()
 
     def test_process_data_persists_world_scene_packet(self):
-        with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
+        with temporary_database() as tmp:
             def connect():
                 conn = sqlite3.connect(tmp.name)
                 conn.row_factory = sqlite3.Row
@@ -158,7 +168,7 @@ class WorldSceneWriterIntegrationTest(unittest.TestCase):
                 conn.close()
 
     def test_process_data_pushes_world_scene_sse_event(self):
-        with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
+        with temporary_database() as tmp:
             def connect():
                 conn = sqlite3.connect(tmp.name)
                 conn.row_factory = sqlite3.Row
@@ -181,7 +191,7 @@ class WorldSceneWriterIntegrationTest(unittest.TestCase):
             self.assertEqual(events[0][1]["counts"]["visual_fields"], 1)
 
     def test_process_data_uses_world_scene_assembler_gate(self):
-        with tempfile.NamedTemporaryFile(suffix=".db") as tmp:
+        with temporary_database() as tmp:
             def connect():
                 conn = sqlite3.connect(tmp.name)
                 conn.row_factory = sqlite3.Row

@@ -1,4 +1,5 @@
 import unittest
+import sqlite3
 from unittest.mock import patch
 
 from flask import Flask
@@ -9,9 +10,10 @@ from intelligence.live_army_api import register_live_army_api
 
 class LiveArmyApiRegistrationTest(unittest.TestCase):
     def test_application_registers_live_army_endpoint(self):
-        response = api_server.app.test_client().get(
-            "/api/intelligence/live-armies"
-        )
+        with patch.object(api_server, 'get_db', side_effect=lambda: sqlite3.connect(':memory:')):
+            response = api_server.app.test_client().get(
+                "/api/intelligence/live-armies"
+            )
 
         self.assertEqual(200, response.status_code)
         body = response.get_json()

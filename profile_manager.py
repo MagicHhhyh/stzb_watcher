@@ -9,12 +9,72 @@ profile_manager.py
   但 team_users / attendance / tasks 等团队数据按 profile_id 隔离
 - profile_id = server_ip + ':' + role_id（全局唯一）
 """
-import json, os, time, sys
+import json, os, time, sys, threading
+from functools import wraps
 from datetime import datetime
 
 BASE_DIR      = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else os.path.dirname(os.path.abspath(__file__))
 PROFILES_FILE = os.path.join(BASE_DIR, 'profiles.json')   # 所有历史账号列表
 CURRENT_FILE  = os.path.join(BASE_DIR, 'current_profile.json')  # 当前激活账号
+
+# 本次运行的写入目标：前端选择时启用，服务启动时可恢复上次保存的有效选择。
+capture_lock = threading.RLock()
+_capture_profile = None
+_capture_generation = 0
+
+
+def capture_synchronized(fn):
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        with capture_lock:
+            return fn(*args, **kwargs)
+    return wrapped
+
+
+def get_capture_profile():
+    with capture_lock:
+        return dict(_capture_profile) if _capture_profile else None
+
+
+def capture_generation():
+    with capture_lock:
+        return _capture_generation
+
+
+def set_capture_profile(profile):
+    global _capture_profile, _capture_generation
+    with capture_lock:
+        _capture_profile = dict(profile) if profile else None
+        _capture_generation += 1
+
+
+def capture_dir_for_db(db_path):
+    return os.path.join(BASE_DIR, 'capture_new', os.path.splitext(os.path.basename(db_path))[0])
+
+
+@capture_synchronized
+def activate_capture_profile(profile):
+    """前端选择或启动恢复时调用；校验、规范化并同时保存读写目标。"""
+    target = dict(profile)
+    db_path = os.path.abspath(target.get('db_path') or '')
+    if not os.path.isfile(db_path) or not db_path.lower().endswith('.db'):
+        raise ValueError('请选择已存在的数据库')
+    target['db_path'] = db_path
+    target['cap_dir'] = capture_dir_for_db(db_path)
+    target.setdefault('profile_id', os.path.splitext(os.path.basename(db_path))[0] + ':manual')
+    os.makedirs(target['cap_dir'], exist_ok=True)
+    profiles = _load_profiles()
+    profiles = [p for p in profiles if p.get('profile_id') != target['profile_id']]
+    profiles.append(target)
+    _save_profiles(profiles)
+    # 替换文件，避免读取线程看到半截 JSON。
+    temporary = CURRENT_FILE + '.tmp'
+    with open(temporary, 'w', encoding='utf-8') as f:
+        json.dump(target, f, ensure_ascii=False, indent=2)
+    os.replace(temporary, CURRENT_FILE)
+    set_capture_profile(target)
+    print(f'[capture] 已选择写入数据库: {db_path}; 报文目录: {target["cap_dir"]}')
+    return target
 
 
 def _load_profiles() -> list:

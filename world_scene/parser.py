@@ -15,8 +15,17 @@ from .models import (
     WorldTile,
 )
 
+# 调试日志
+try:
+    from debug_parsing_logger import log_army_parsing
+    DEBUG_PARSING_ENABLED = True
+except ImportError:
+    DEBUG_PARSING_ENABLED = False
+    def log_army_parsing(*args, **kwargs): pass
+
 
 SPECIAL_ORDER_ID = -999999999
+SUPPORTED_PAYLOAD_LENGTHS = (31, 34)
 
 
 def _load_payload(decoded_text: str) -> list:
@@ -26,8 +35,20 @@ def _load_payload(decoded_text: str) -> list:
         value = json.loads(text)
     except json.JSONDecodeError:
         value = ast.literal_eval(text)
-    if not isinstance(value, list) or len(value) != 31:
-        raise ValueError("world scene payload must be a 31-slot array")
+    if not isinstance(value, list) or len(value) not in SUPPORTED_PAYLOAD_LENGTHS:
+        raise ValueError("world scene payload must be a 31- or 34-slot array")
+    if len(value) == 34:
+        # 2026-11 PC 抓包：公共字段仍在原有的 [0:31]，扩展位于 [31:34]。
+        # 保留完整 raw_payload 和真实 payload_len；不为未知扩展槽位推断业务含义。
+        # 同时检查核心槽位形状，避免将中间插入字段的其他协议误认为尾部扩展。
+        for index in (1, 3, 6, 14, 15, 21, 22, 23, 29):
+            if not isinstance(value[index], dict):
+                raise ValueError(f"34-slot world scene payload[{index}] must be an object")
+        for index in (7, 9, 11):
+            if not isinstance(value[index], list):
+                raise ValueError(f"34-slot world scene payload[{index}] must be an array")
+        if type(value[18]) is not int:
+            raise ValueError("34-slot world scene server order id must be an integer")
     return value
 
 
@@ -109,7 +130,7 @@ def parse_world_scene_packet(
             continue
         if len(raw) < 32:
             continue
-        armies[army_id] = WorldArmy(
+        army = WorldArmy(
             army_id=army_id,
             state=_as_int(raw[0]),
             user_id=_as_int(raw[1]),
@@ -129,6 +150,33 @@ def parse_world_scene_packet(
             state_id=None if len(raw) <= 32 or raw[32] is None else _as_int(raw[32]),
             raw=raw,
         )
+        armies[army_id] = army
+
+        # 调试日志：记录实时部队解析过程
+        if DEBUG_PARSING_ENABLED:
+            try:
+                parsed_dict = {
+                    'army_id': army.army_id,
+                    'state': army.state,
+                    'user_id': army.user_id,
+                    'wid_from': army.wid_from,
+                    'wid_to': army.wid_to,
+                    'begin_time': army.begin_time,
+                    'end_time': army.end_time,
+                    'target_type': army.target_type,
+                    'reside_wid': army.reside_wid,
+                    'stay_wid': army.stay_wid,
+                    'army_hero_type': army.army_hero_type,
+                    'morale': army.morale,
+                    'real_march_id': army.real_march_id,
+                    'buff_ids': army.buff_ids,
+                    'obstacle_wid': army.obstacle_wid,
+                    'battle_show': army.battle_show,
+                    'state_id': army.state_id,
+                }
+                log_army_parsing(raw, parsed_dict, f"world_scene packet, cmd_id={cmd_id}")
+            except Exception as log_err:
+                pass  # 日志记录失败不影响主流程
 
     tile_chunks = {}
     tiles = {}

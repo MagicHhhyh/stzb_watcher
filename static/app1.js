@@ -317,12 +317,14 @@ async function loadProfiles(){
   // 临时移除 onchange 防止重填时误触发
   const prevOnchange = sel.onchange;
   sel.onchange = null;
-  sel.innerHTML = '';
+  sel.innerHTML = '<option value="">-- 请选择数据库以开始入库 --</option>';
+  const status = document.getElementById('capture-target-status');
+  if(status) status.textContent = data.capture_enabled ? `写入：${data.capture_db.split(/[\\/]/).pop()}` : (data.capture_message || '未选择数据库 · 暂停入库');
   data.profiles.forEach(p=>{
     const opt = document.createElement('option');
     opt.value = p.profile_id;
     const label = p.role_name ? `${p.role_name} (${p.server_name})` : p.profile_id;
-    opt.textContent = label;
+    opt.textContent = `${label} · ${(p.db_path || '').split(/[\\/]/).pop()}`;
     if(p.profile_id === data.current_id) opt.selected = true;
     sel.appendChild(opt);
   });
@@ -342,6 +344,149 @@ async function switchProfile(pid){
     setTimeout(()=> location.reload(), 800);
   } else {
     showToast('切换失败', 'var(--red)');
+  }
+}
+
+async function clearProfile(){
+  if(!confirm('确定暂停采集入库吗？\n\n重新选择数据库后即可继续，历史数据和档案会保留。')){
+    return;
+  }
+  const r = await apiFetch('/api/profile/clear', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'}
+  });
+  if(r && r.ok){
+    showToast('已暂停入库，请重新选择数据库', 'var(--cyan)');
+    setTimeout(()=> location.reload(), 1500);
+  } else {
+    showToast('清空失败: ' + (r.error || '未知错误'), 'var(--red)');
+  }
+}
+
+async function showManualBindModal(){
+  const modal = document.getElementById('manual-bind-modal');
+  modal.style.display = 'flex';
+  // 加载数据库列表
+  const dbList = await apiFetch('/api/profile/list');
+  const select = document.getElementById('manual-db-select');
+  select.innerHTML = '<option value="">-- 选择数据库 --</option>';
+  if(dbList && dbList.length > 0){
+    dbList.forEach(db => {
+      const opt = document.createElement('option');
+      opt.value = db.path;
+      const sizeMB = (db.size / 1024 / 1024).toFixed(2);
+      opt.textContent = `${db.filename} (${sizeMB}MB)`;
+      select.appendChild(opt);
+    });
+  } else {
+    select.innerHTML = '<option value="">-- 暂无数据库文件 --</option>';
+  }
+}
+
+function toggleBindMode(){
+  const mode = document.querySelector('input[name="bind-mode"]:checked').value;
+  const dbSelect = document.getElementById('manual-db-select');
+  const dbNameInput = document.getElementById('manual-db-name');
+
+  if(mode === 'existing'){
+    dbSelect.disabled = false;
+    dbNameInput.disabled = true;
+    dbNameInput.value = '';
+  } else {
+    dbSelect.disabled = true;
+    dbNameInput.disabled = false;
+  }
+  updateDbNamePreview();
+}
+
+function updateDbNamePreview(){
+  const input = document.getElementById('manual-db-name');
+  const preview = document.getElementById('db-name-preview');
+  const name = input.value.trim().replace(/[^a-zA-Z0-9_\-\u4e00-\u9fa5]/g, '_');
+  preview.textContent = name || '(未命名)';
+}
+
+// 监听输入变化更新预览
+if(document.getElementById('manual-db-name')){
+  document.getElementById('manual-db-name').addEventListener('input', updateDbNamePreview);
+}
+
+function closeManualBindModal(){
+  document.getElementById('manual-bind-modal').style.display = 'none';
+}
+
+async function confirmManualBind(){
+  const mode = document.querySelector('input[name="bind-mode"]:checked').value;
+  const roleName = document.getElementById('manual-role-name').value.trim();
+
+  if(!roleName){
+    showToast('请输入角色名称', 'var(--red)');
+    return;
+  }
+
+  let dbPath;
+  let dbName;
+
+  if(mode === 'existing'){
+    // 选择现有数据库
+    dbPath = document.getElementById('manual-db-select').value;
+    if(!dbPath){
+      showToast('请选择数据库文件', 'var(--red)');
+      return;
+    }
+    dbName = dbPath.split('\\').pop().split('/').pop().replace('.db', '');
+  } else {
+    // 创建新数据库
+    const inputName = document.getElementById('manual-db-name').value.trim();
+    if(!inputName){
+      showToast('请输入数据库名称', 'var(--red)');
+      return;
+    }
+    dbName = inputName.replace(/[^a-zA-Z0-9_\-\u4e00-\u9fa5]/g, '_');
+
+    // 调用创建数据库接口
+    const createResult = await apiFetch('/api/profile/create_db', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({db_name: dbName})
+    });
+
+    if(!createResult || !createResult.ok){
+      showToast('创建数据库失败: ' + (createResult?.error || '未知错误'), 'var(--red)');
+      return;
+    }
+
+    dbPath = createResult.db_path;
+    showToast('数据库创建成功', 'var(--cyan)');
+  }
+
+  // 读写目标由后端一次性保存，采集目录由后端生成。
+  const manualId = 'manual_' + Date.now();
+  const profileData = {
+    db_path: dbPath,
+    role_name: roleName,
+    server_ip: dbName,
+    server_name: dbName,
+    role_id: manualId,
+    profile_id: dbName + ':' + manualId,
+    src_ip: 'manual:8001',
+    created_at: new Date().toLocaleString('zh-CN'),
+    last_used: new Date().toLocaleString('zh-CN')
+  };
+
+  // 保存配置
+  const saveResult = await apiFetch('/api/profile/manual_save', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(profileData)
+  });
+
+  if(saveResult && saveResult.ok){
+    showToast('账号绑定成功', 'var(--cyan)');
+    closeManualBindModal();
+    setTimeout(()=> location.reload(), 800);
+  } else {
+    showToast('保存配置失败: ' + (saveResult?.error || '未知错误'), 'var(--red)');
   }
 }
 
@@ -529,6 +674,7 @@ function connectSSE(){
     else if(evt.type==='chat_834'||evt.type==='battle_notice'){if(typeof onMsg834==='function')onMsg834(evt);}
     else if(evt.type==='profile_changed'){
       const p=evt.data||{};
+      loadProfiles();
       // 清空内存计数和 feed
       _battles=0;_wx=0;_players=new Set();_sync=0;_evtCnt=0;
       document.getElementById('sc0-battles').textContent=0;

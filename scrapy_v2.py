@@ -19,6 +19,7 @@ from datetime import datetime
 from collections import defaultdict
 from scapy.all import sniff, TCP, Raw
 import signal, sys
+import profile_manager
 
 # ===== 配置 =====
 APP_DIR = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else os.path.dirname(os.path.abspath(__file__))
@@ -53,7 +54,9 @@ stream_bufs = defaultdict(bytearray)
 
 
 def ensure_dir(msg_type_hex):
-    d = os.path.join(OUTPUT_DIR, msg_type_hex)
+    selected = profile_manager.get_capture_profile()
+    capture_root = selected['cap_dir'] if selected else os.path.join(OUTPUT_BASE, '_unselected')
+    d = os.path.join(capture_root, msg_type_hex)
     os.makedirs(d, exist_ok=True)
     return d
 
@@ -89,6 +92,7 @@ def try_parse_json(raw_bytes):
     return False, None
 
 
+@profile_manager.capture_synchronized
 def process_one_packet(buf, stream_key):
     """
     真实包头结构（实测）:
@@ -291,53 +295,13 @@ def _try_extract_role_from_data(seq, parsed, stream_key):
 
 
 def _do_bind(src_ip, dst_ip, server_ip, role_name='', server_name='', role_id=''):
-    """执行绑定：切换输出目录、写 profile、触发 sniff 重启"""
-    global OUTPUT_DIR, _role_bound
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import profile_manager
-
-    # 没有真实 role_id 时先用 IP 注册临时账号，确保数据库和目录存在
-    if not role_id:
-        new_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                               'capture_new', f'stzb_{server_ip.replace(":","_")}')
-        os.makedirs(new_dir, exist_ok=True)
-        OUTPUT_DIR = new_dir
-        print(f'[bind] 报文目录切换为: {OUTPUT_DIR}（等待角色信息）')
-        # 注册临时 profile，确保数据库文件和表结构存在
-        try:
-            p = profile_manager.register_profile(
-                server_ip=server_ip,
-                role_id='pending',
-                role_name='（等待角色信息）',
-                server_name=server_ip,
-                src_ip=src_ip,
-            )
-            profile_manager.switch_profile(p['profile_id'])
-            print(f'[bind] 临时数据库已建立: {p["db_path"]}')
-        except Exception as _e:
-            print(f'[bind] 临时数据库建立失败: {_e}')
-        _sniff_stop_event.set()
-        return
-
-    p = profile_manager.register_profile(
-        server_ip=server_ip,
-        role_id=role_id,
-        role_name=role_name,
-        server_name=server_name or server_ip,
-        src_ip=src_ip,
-    )
-    new_dir = p['cap_dir']
-    os.makedirs(new_dir, exist_ok=True)
-    OUTPUT_DIR = new_dir
-    print(f'[bind] 报文目录切换为: {OUTPUT_DIR}')
-    profile_manager.switch_profile(p['profile_id'])
-    print(f'[bind] 角色: {role_name or "(未知)"}  服务器: {server_name or server_ip}  IP: {src_ip}')
-    print(f'[bind] profile_id: {p["profile_id"]}')
-    print(f'[bind] 数据库: {p["db_path"]}')
+    """抓包识别仅记录来源信息，不创建档案、不覆盖前端选择的写入目标。"""
+    global _role_bound
     if role_id:
         _role_bound = True
-    _sniff_stop_event.set()
+    selected = profile_manager.get_capture_profile()
+    target = selected['db_path'] if selected else '未选择（暂停入库）'
+    print(f'[bind] 识别角色: {role_name or role_id or "未知"}; 服务器: {server_ip}; 写入目标: {target}')
 
 
 def try_bind_from_packet(packet, buf):
@@ -488,10 +452,10 @@ def signal_handler(signum, frame):
 signal.signal(signal.SIGINT,  signal_handler)
 signal.signal(signal.SIGTERM, signal_handler)
 
-print('[*] 率土抓包 v2 启动（两阶段 IP 绑定方案）')
+print('[*] 率土抓包 v2 启动（前端选择数据库后入库）')
 print(f'    输出目录 : {OUTPUT_DIR}')
 print(f'    监听端口 : src port {GAME_PORT}（所有网卡）')
-print(f'    绑定方式 : 抓到第一个包立即建目录，主公簿包到来后优化目录名')
+print('    写入方式 : 等待前端选择数据库；未选择的原始报文保存在 _unselected')
 print('[*] 按 Ctrl+C 停止\n')
 
 

@@ -194,7 +194,7 @@ class WorldSceneParserTest(unittest.TestCase):
         self.assertTrue(result.snapshot_complete)
         self.assertEqual(set(result.packet.tiles), {10001, 10002, 10003})
 
-    def test_rejects_non_31_slot_payload(self):
+    def test_rejects_unsupported_payload_length(self):
         with self.assertRaises(ValueError):
             parse_world_scene_packet(5026, "[1,2,3]", "fixture", 1000)
 

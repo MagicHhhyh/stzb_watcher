@@ -542,6 +542,13 @@ class LiveArmyService:
         owner_placeholders = ",".join("?" for _ in owner_names)
 
         if "latest_complete_lineups" in self._tables:
+            # 首先需要查询 battles_v2 获取 hero_type 信息
+            battles_columns = self._table_columns("battles_v2") if "battles_v2" in self._tables else set()
+            has_hero_type = {"atk_hero_type", "def_hero_type"}.issubset(battles_columns)
+
+            print(f"[DEBUG] battles_v2 存在: {'battles_v2' in self._tables}")
+            print(f"[DEBUG] has_hero_type: {has_hero_type}")
+
             inferred_rows = self.connection.execute(
                 f"""
                 SELECT * FROM latest_complete_lineups
@@ -551,12 +558,42 @@ class LiveArmyService:
                 """,
                 owner_names + [minimum_time, maximum_time],
             ).fetchall()
+
+            # 如果有 hero_type 信息，查询对应的战报获取兵种数据
+            hero_type_by_battle = {}
+            if has_hero_type and inferred_rows:
+                battle_ids = list(set(row["battle_id"] for row in inferred_rows if row["battle_id"]))
+                if battle_ids:
+                    placeholders = ",".join("?" for _ in battle_ids)
+                    battle_rows = self.connection.execute(
+                        f"""
+                        SELECT battle_id, atk_hero_type, def_hero_type
+                        FROM battles_v2
+                        WHERE battle_id IN ({placeholders})
+                        """,
+                        battle_ids,
+                    ).fetchall()
+                    print(f"[DEBUG] 查询 battles_v2: {len(battle_ids)} 个 battle_id, 返回 {len(battle_rows)} 条记录")
+                    for b_row in battle_rows:
+                        hero_type_by_battle[b_row["battle_id"]] = {
+                            "atk": b_row["atk_hero_type"],
+                            "def": b_row["def_hero_type"],
+                        }
+                    print(f"[DEBUG] hero_type_by_battle 大小: {len(hero_type_by_battle)}")
+                    if len(hero_type_by_battle) > 0:
+                        # 打印第一个示例
+                        sample_bid = list(hero_type_by_battle.keys())[0]
+                        print(f"[DEBUG] 示例 battle_id={sample_bid}: {hero_type_by_battle[sample_bid]}")
+
+
             candidates_by_owner: Dict[str, List[Dict[str, Any]]] = {}
             for raw_row in inferred_rows:
                 row = dict(raw_row)
                 side = str(row.get("side") or "")
+                battle_id = row.get("battle_id")
+
                 candidate = {
-                    "battle_id": row.get("battle_id"),
+                    "battle_id": battle_id,
                     "time": row.get("battle_time"),
                     "time_str": row.get("battle_time_text"),
                     "all_skill_info": row.get("all_skill_info"),
@@ -571,35 +608,95 @@ class LiveArmyService:
                     f"{side}_hero2_star": row.get("hero2_star"),
                     f"{side}_hero3_star": row.get("hero3_star"),
                     "_side": side,
+                    "_hero_type": hero_type_by_battle.get(battle_id, {}).get(side, ""),
                 }
                 candidates_by_owner.setdefault(
                     str(row.get("player_name") or "").strip(), []
                 ).append(candidate)
+
             for army_id, army in unmatched:
                 owner_name = str(army.get("owner_name") or "").strip()
                 observed_at = _int(army.get("source_observed_at_ms")) // 1000
+                army_hero_type = str(army.get("army_hero_type") or "")
+                army_types = _parse_army_hero_types(army_hero_type)
+
+                # 判断实时部队是否有有效的兵种信息
+                has_valid_army_types = bool(
+                    army_types and len(army_types) == 3 and any(t > 0 for t in army_types)
+                )
+
                 candidates = []
                 for row in candidates_by_owner.get(owner_name, []):
                     battle_time = _int(row.get("time"))
                     delta = abs(battle_time - observed_at)
+                    side = str(row.get("_side") or "")
+                    battle_hero_type = row.get("_hero_type", "")
+
+                    # 计算兵种匹配度
+                    hero_type_match = 0
+                    if has_valid_army_types and battle_hero_type:
+                        battle_types = _parse_battle_hero_type(battle_hero_type, side)
+                        hero_type_match = _match_hero_types(army_types, battle_types)
+
+                    # 添加调试信息到 lineup 中
+                    debug_info = {
+                        "has_valid_army_types": has_valid_army_types,
+                        "battle_hero_type": battle_hero_type,
+                        "hero_type_match": hero_type_match,
+                        "army_types": army_types if has_valid_army_types else [],
+                    }
+
                     lineup = self._lineup_from_battle(
-                        row, str(row.get("_side") or ""), "inferred"
+                        row, side, "inferred"
                     )
                     if lineup is None:
                         continue
-                    candidates.append((delta, -_int(row.get("battle_id")), lineup))
+
+                    # 排序键：(兵种不匹配数, 时间差, -battle_id)
+                    # 兵种匹配越多越好，时间差越小越好
+                    sort_key = (
+                        -(hero_type_match),  # 兵种匹配数（越多越好，所以取负）
+                        delta,               # 时间差
+                        -_int(row.get("battle_id"))
+                    )
+                    candidates.append((sort_key, hero_type_match, lineup, delta, has_valid_army_types, battle_hero_type))
 
                 if candidates:
                     candidates.sort()
+
+                    # 排除法：如果有有效兵种信息，检查是否所有候选都匹配度为0
+                    first_candidate = candidates[0]
+                    if first_candidate[4]:  # has_valid_army_types
+                        max_match = max(c[1] for c in candidates)  # 最高匹配度
+                        if max_match == 0:
+                            # 所有候选都完全不匹配，显示未知
+                            result[army_id] = _unknown_lineup()
+                            result[army_id]["message"] = "兵种信息完全不匹配，无法推测阵容"
+                            continue
+
                     lineup_candidates = []
-                    for rank, (delta, neg_battle_id, lineup) in enumerate(candidates, start=1):
-                        lineup["message"] = "推测阵容：同一玩家近期完整战报，非同 ID 精确匹配"
-                        lineup["confidence"] = "medium"
-                        lineup["evidence"] = [
+                    max_match = max(c[1] for c in candidates)  # 最高匹配度
+
+                    for rank, (sort_key, hero_type_match, lineup, delta, has_valid_army_types, battle_hero_type) in enumerate(candidates, start=1):
+                        # 如果存在更高匹配度的候选，跳过当前较低匹配度的候选
+                        if hero_type_match < max_match:
+                            continue
+
+                        evidence = [
                             f"玩家名一致：{owner_name}",
                             f"战报与观测相差 {delta} 秒",
                             "战报侧三将完整",
                         ]
+
+                        if hero_type_match > 0:
+                            evidence.append(f"兵种特性匹配 {hero_type_match}/3")
+                            lineup["message"] = f"推测阵容：兵种特性匹配 {hero_type_match}/3"
+                            lineup["confidence"] = "high" if hero_type_match >= 2 else "medium"
+                        else:
+                            lineup["message"] = "推测阵容：同一玩家近期完整战报，非同 ID 精确匹配"
+                            lineup["confidence"] = "medium"
+
+                        lineup["evidence"] = evidence
                         lineup["rank"] = rank
                         lineup_candidates.append(lineup)
 
@@ -712,7 +809,15 @@ class LiveArmyService:
             meta.setdefault("portraitUrl", UNKNOWN_PORTRAIT)
             meta.setdefault("portraitFallbackUrl", UNKNOWN_PORTRAIT)
             meta.setdefault("portraitLocal", False)
-            skill_position = position if side == "atk" else position + 3
+            # 攻守方位置映射：
+            # all_skill_info 中：位置 1,2,3 = 攻方，位置 4,5,6 = 守方
+            # 攻守方阵型是镜像的，守方需要反转位置
+            if side == "atk":
+                # 攻方：position 1,2,3 对应 all_skill_info 的 1,2,3
+                skill_position = position
+            else:
+                # 守方：position 1,2,3 对应 all_skill_info 的 6,5,4（镜像反转）
+                skill_position = 7 - position
             hero_skills = []
             for skill in skills.get(skill_position, []):
                 skill_id = _int(skill.get("skillId"))
@@ -817,6 +922,64 @@ def _offline_source_label(cmd_id: int) -> str:
     if cmd_id == 5026:
         return "5026 基线清理"
     return f"cmd {cmd_id}" if cmd_id else "来源未知"
+
+
+def _parse_army_hero_types(army_hero_type: str) -> List[int]:
+    """
+    解析实时部队的兵种信息
+    输入格式: "2,12;2,32;2,172;"
+    返回: [12, 32, 172] - 每个英雄的兵种特性
+    """
+    result = []
+    for part in str(army_hero_type or "").split(";"):
+        values = part.split(",")
+        if len(values) >= 2:
+            try:
+                # 取第二个数字作为兵种特性
+                result.append(int(values[1]))
+            except (ValueError, IndexError):
+                pass
+    return result
+
+
+def _parse_battle_hero_type(hero_type: str, side: str) -> List[int]:
+    """
+    解析战报中的兵种信息
+    输入格式: "0,23,23,31," 或 "12,21,32,0,"
+    攻方：取后3个有效数字
+    守方：取前3个有效数字（反转以匹配镜像）
+    返回: [23, 23, 31] 或 [32, 21, 12]（守方反转）
+    """
+    values = [v.strip() for v in str(hero_type or "").split(",") if v.strip()]
+
+    if len(values) < 3:
+        return []
+
+    if side == "atk":
+        # 攻方：取后3个数字
+        result = values[-3:]
+    else:
+        # 守方：取前3个数字，然后反转（镜像）
+        result = values[:3]
+        result = result[::-1]  # 反转列表
+
+    return [int(v) for v in result if v.isdigit()]
+
+
+def _match_hero_types(army_types: List[int], battle_types: List[int]) -> int:
+    """
+    计算兵种特性的匹配度
+    返回匹配的数量 (0-3)
+    """
+    if len(army_types) != 3 or len(battle_types) != 3:
+        return 0
+
+    match_count = 0
+    for a_type, b_type in zip(army_types, battle_types):
+        if a_type == b_type and a_type > 0:
+            match_count += 1
+
+    return match_count
 
 
 def _table_names(connection: sqlite3.Connection) -> set:

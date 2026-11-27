@@ -118,6 +118,7 @@ def create_tables(conn):
         hero_id     INTEGER,
         hero_name   TEXT,
         level       INTEGER DEFAULT 0,
+        star        INTEGER DEFAULT 0,
         max_hp      INTEGER DEFAULT 0,
         remain_hp   INTEGER DEFAULT 0,
         damage_taken INTEGER DEFAULT 0,

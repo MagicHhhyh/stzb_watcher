@@ -1149,6 +1149,27 @@ export function createLiveArmyCommand({
           for (const detail of candidate.evidence || []) {
             candidateDetails.append(textNode("small", "", String(detail)));
           }
+          // 调试信息：显示兵种信息
+          if (army.armyHeroType) {
+            candidateDetails.append(
+              textNode("small", "debug-info", `[DEBUG] 实时部队兵种: ${army.armyHeroType}`)
+            );
+          }
+          // 调试信息：显示候选战报的推测消息和置信度
+          if (candidate.message) {
+            candidateDetails.append(
+              textNode("small", "debug-info", `[DEBUG] ${candidate.message}`)
+            );
+          }
+          if (candidate.confidence) {
+            candidateDetails.append(
+              textNode("small", "debug-info", `[DEBUG] 置信度: ${candidate.confidence}`)
+            );
+          }
+          // 显示战报ID方便排查
+          candidateDetails.append(
+            textNode("small", "debug-info", `[DEBUG] 战报ID: ${candidate.battleId}`)
+          );
           candidateBox.append(candidateHead, candidateDetails);
           evidence.append(candidateBox);
         }

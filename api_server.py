@@ -139,6 +139,18 @@ def _ensure_battles_v2_columns(conn):
         conn.commit()
 
 
+def _ensure_battle_heroes_star_column(conn):
+    """补齐 battle_heroes 表的 star 字段"""
+    try:
+        existing = {r[1] for r in conn.execute('PRAGMA table_info(battle_heroes)').fetchall()}
+        if 'star' not in existing:
+            conn.execute('ALTER TABLE battle_heroes ADD COLUMN star INTEGER DEFAULT 0')
+            conn.commit()
+            print('[init] Added star column to battle_heroes table')
+    except Exception as e:
+        print(f'[init] add battle_heroes.star failed: {e}')
+
+
 def _ensure_task_tables(conn):
     conn.execute('''
         CREATE TABLE IF NOT EXISTS tasks (
@@ -241,42 +253,29 @@ def _load_profile():
             import json as _json
             with open(PROFILE_FILE, 'r', encoding='utf-8') as f:
                 p = _json.load(f)
-            return p.get('db_path', DEFAULT_DB)
+            db_path = p.get('db_path', '')
+            if db_path and os.path.isfile(db_path):
+                return db_path
     except:
         pass
     return DEFAULT_DB
 
 
 def _profile_watcher():
-    """后台线程：监控 profile 文件变化，自动切换 DB"""
+    """只同步本次前端确认的目标；历史文件变化不能重新启用或覆盖采集目标。"""
     global _current_db_path
-    last_mtime = 0
     while True:
-        try:
-            if os.path.exists(PROFILE_FILE):
-                mtime = os.path.getmtime(PROFILE_FILE)
-                if mtime != last_mtime:
-                    last_mtime = mtime
-                    new_db = _load_profile()
-                    with _db_lock:
-                        if new_db != _current_db_path:
-                            _current_db_path = new_db
-                            print(f'[profile] 切换数据库: {new_db}')
-                    try:
-                        abs_db_path = os.path.abspath(new_db)
-                        init_fn = globals().get('ensure_all_tables')
-                        if init_fn and abs_db_path not in _initialized_dbs:
-                            init_fn(new_db)
-                            _initialized_dbs.add(abs_db_path)
-                    except Exception as e:
-                        print(f'[profile] 自动建表失败: {e}')
-        except:
-            pass
+        with profile_manager.capture_lock:
+            selected = profile_manager.get_capture_profile()
+            if selected:
+                with _db_lock:
+                    _current_db_path = selected['db_path']
         time.sleep(2)
 
 
 # 初始化当前 DB
 _current_db_path = _load_profile()
+_capture_restore_error = ''
 app = Flask(__name__, static_folder=os.path.join(RESOURCE_DIR, 'static'), static_url_path='/static')
 CORS(app)
 
@@ -471,7 +470,11 @@ def ensure_all_tables(db_path):
     except Exception as e:
         print(f'[init] schema sync from ref db failed: {e}')
     try:
-        # 8. 打包版也能自给自足地补齐 battles_v2 常用列
+        # 8. 先建立世界状态表，再为其建立索引。
+        WorldSceneStore(conn).ensure_schema()
+        from world_scene.state_store import WorldStateStore
+        WorldStateStore(conn).ensure_schema()
+        # 打包版也能自给自足地补齐 battles_v2 常用列
         _ensure_battles_v2_columns(conn)
         conn.execute(
             'CREATE INDEX IF NOT EXISTS idx_bv2_atk_team_id '
@@ -485,6 +488,8 @@ def ensure_all_tables(db_path):
             'CREATE INDEX IF NOT EXISTS idx_world_state_versions_version '
             'ON world_state_versions(version)'
         )
+        # 补齐 battle_heroes 表的 star 字段
+        _ensure_battle_heroes_star_column(conn)
         from battle_lineup_index import ensure_schema as _ensure_lineup_index_schema
         _ensure_lineup_index_schema(conn)
         conn.commit()
@@ -507,13 +512,17 @@ def ensure_all_tables(db_path):
 
 def start_runtime_services(start_writer=True):
     """显式启动建表、档案监控和实时入库；模块导入阶段不产生后台副作用。"""
-    global _runtime_started, _watcher_thread, _writer
+    global _runtime_started, _watcher_thread, _writer, _current_db_path
     with _runtime_start_lock:
         if _runtime_started:
             return
         try:
-            ensure_all_tables(_current_db_path)
-            _initialized_dbs.add(os.path.abspath(_current_db_path))
+            restored = _restore_capture_target()
+            if not restored:
+                # 上次路径已失效时不能通过建表重新创建空库，并误当作恢复成功。
+                _current_db_path = _load_profile()
+                ensure_all_tables(_current_db_path)
+                _initialized_dbs.add(os.path.abspath(_current_db_path))
         except Exception as e:
             print(f'[init] startup ensure_all_tables failed: {e}')
 
@@ -854,13 +863,52 @@ def _parse_13a2_payload(packet_text):
     }
 
 
+def _activate_capture_target(profile):
+    global _current_db_path, _capture_restore_error
+    with profile_manager.capture_lock:
+        db_path = os.path.abspath(profile.get('db_path') or '')
+        if not os.path.isfile(db_path) or not db_path.lower().endswith('.db'):
+            raise ValueError('请选择已存在的数据库')
+        ensure_all_tables(db_path)
+        p = profile_manager.activate_capture_profile(profile)
+        _capture_restore_error = ''
+        with _db_lock:
+            _current_db_path = p['db_path']
+            _initialized_dbs.add(os.path.abspath(p['db_path']))
+        with _event_lock:
+            recent_events.clear()
+        push_event('profile_changed', dict(p, capture_enabled=True))
+        return p
+
+
+def _restore_capture_target():
+    """启动时恢复上次前端选择的有效数据库；导入模块时不启用采集。"""
+    global _capture_restore_error
+    selected = profile_manager.get_capture_profile()
+    if selected:
+        return selected
+    saved = profile_manager.load_current_profile()
+    if not saved:
+        return None
+    try:
+        target = _activate_capture_target(saved)
+        print(f'[capture] 已恢复上次使用的数据库: {target["db_path"]}')
+        return target
+    except Exception as error:
+        _capture_restore_error = '无法恢复上次数据库，请重新选择数据库'
+        print(f'[capture] {_capture_restore_error}: {error}')
+        return None
+
+
 # ===== 账号管理 =====
 @app.route('/api/profiles')
 def api_profiles():
     profiles = profile_manager.get_all_profiles()
-    current = profile_manager.load_current_profile()
-    cur_id = current.get('profile_id', '')
-    return jsonify({'profiles': profiles, 'current_id': cur_id})
+    selected = profile_manager.get_capture_profile()
+    cur_id = selected.get('profile_id', '') if selected else ''
+    return jsonify({'profiles': profiles, 'current_id': cur_id, 'capture_enabled': bool(selected),
+                    'capture_db': selected['db_path'] if selected else '',
+                    'capture_message': _capture_restore_error})
 
 
 @app.route('/api/switch_profile', methods=['POST'])
@@ -871,19 +919,10 @@ def api_switch_profile():
     if not pid:
         return jsonify({'error': 'profile_id 不能为空'}), 400
     try:
-        p = profile_manager.switch_profile(pid)
-        # 立即更新当前 db 路径，不等 watcher 线程
-        new_db = p.get('db_path', '')
-        if new_db:
-            with _db_lock:
-                _current_db_path = new_db
-            print(f'[profile] 切换数据库: {new_db}')
-            try:
-                ensure_all_tables(new_db)
-                _initialized_dbs.add(os.path.abspath(new_db))
-            except Exception as _te:
-                print(f'[profile] 建表失败: {_te}')
-        push_event('profile_changed', p)
+        p = next((p for p in profile_manager.get_all_profiles() if p.get('profile_id') == pid), None)
+        if not p:
+            raise ValueError('账号档案不存在')
+        p = _activate_capture_target(p)
         return jsonify({'ok': True, 'profile': p})
     except Exception as e:
         return jsonify({'error': str(e)}), 400
@@ -1251,41 +1290,24 @@ def api_db_sync_tables():
 # ===== 重新导入数据 =====
 @app.route('/api/refresh', methods=['POST'])
 def api_refresh():
-    import subprocess, sys
-    try:
-        if getattr(sys, 'frozen', False):
-            import db_import
-            import db_import_ext
-            from db_build import create_tables as _create_tables
-            from db_extend import create_ext_tables as _create_ext_tables, get_db as _get_ext_db
+    # 刷新仅处理当前明确选择的采集目录，旧导入脚本有默认库路径，不能在这里调用。
+    with profile_manager.capture_lock:
+        selected = profile_manager.get_capture_profile()
+        if not selected:
+            return jsonify({'ok': False, 'error': '请先在前端选择数据库'}), 409
+        from realtime_writer import get_writer_instance
+        writer = get_writer_instance()
+        count = 0
+        for root, _, files in os.walk(selected['cap_dir']):
+            msg_type = os.path.basename(root)
+            if len(msg_type) != 8 or any(c not in '0123456789abcdef' for c in msg_type):
+                continue
+            for name in sorted(files):
+                if name.endswith('.json'):
+                    writer.process_file(os.path.join(root, name), msg_type)
+                    count += 1
+        return jsonify({'ok': True, 'output': f'已检查当前数据库采集目录中的 {count} 个文件', 'err': ''})
 
-            conn = get_db()
-            _create_tables(conn)
-            db_import.import_battles(conn)
-            db_import.import_unions(conn)
-            db_import.import_player_teams(conn)
-            db_import.calc_scores(conn)
-            conn.close()
-
-            ext_conn = _get_ext_db()
-            _create_ext_tables(ext_conn)
-            db_import_ext.import_player_locations(ext_conn)
-            db_import_ext.import_db_sync(ext_conn)
-            db_import_ext.import_union_cities(ext_conn)
-            db_import_ext.import_player_records(ext_conn)
-            db_import_ext.import_hero_unlock(ext_conn)
-            ext_conn.close()
-
-            return jsonify({'ok': True, 'output': 'refresh completed in packaged mode', 'err': ''})
-
-        r1 = subprocess.run([sys.executable, os.path.join(BASE_DIR, 'db_import.py')],
-                            capture_output=True, text=True, timeout=120, cwd=BASE_DIR)
-        r2 = subprocess.run([sys.executable, os.path.join(BASE_DIR, 'db_import_ext.py')],
-                            capture_output=True, text=True, timeout=120, cwd=BASE_DIR)
-        out = r1.stdout[-1500:] + '\n---ext---\n' + r2.stdout[-1000:]
-        return jsonify({'ok': True, 'output': out, 'err': r1.stderr[-300:]+r2.stderr[-300:]})
-    except Exception as e:
-        return jsonify({'ok': False, 'error': str(e)})
 
 @app.route('/api/profile')
 def api_profile():
@@ -1295,6 +1317,9 @@ def api_profile():
             import json as _json
             with open(PROFILE_FILE, 'r', encoding='utf-8') as f:
                 p = _json.load(f)
+            selected = profile_manager.get_capture_profile()
+            p['capture_enabled'] = bool(selected)
+            p['capture_db'] = selected['db_path'] if selected else ''
             p['current_db'] = _current_db_path
             return jsonify(p)
     except:
@@ -1326,10 +1351,72 @@ def api_profile_switch():
     db_path = data.get('db_path', '')
     if not db_path or not os.path.exists(db_path):
         return jsonify({'ok': False, 'error': '数据库文件不存在'}), 400
-    with _db_lock:
-        _current_db_path = db_path
-    print(f'[profile] 手动切换数据库: {db_path}')
-    return jsonify({'ok': True, 'db_path': db_path})
+    try:
+        p = profile_manager.load_current_profile()
+        if os.path.abspath(p.get('db_path') or '') != os.path.abspath(db_path):
+            p = next((p for p in profile_manager.get_all_profiles()
+                      if os.path.abspath(p.get('db_path') or '') == os.path.abspath(db_path)), {})
+        p = _activate_capture_target(dict(p, db_path=db_path))
+        return jsonify({'ok': True, 'db_path': p['db_path'], 'profile': p})
+    except ValueError as e:
+        return jsonify({'ok': False, 'error': str(e)}), 400
+
+
+@app.route('/api/profile/clear', methods=['POST'])
+def api_profile_clear():
+    """清空当前账号配置"""
+    with profile_manager.capture_lock:
+        profile_manager.set_capture_profile(None)
+        with _event_lock:
+            recent_events.clear()
+        push_event('profile_changed', {'capture_enabled': False})
+    return jsonify({'ok': True, 'message': '已暂停采集入库，请在前端重新选择数据库'})
+
+
+@app.route('/api/profile/manual_save', methods=['POST'])
+def api_profile_manual_save():
+    """手动保存账号配置"""
+    try:
+        data = request.get_json(silent=True) or {}
+        if not data.get('role_name', '').strip():
+            raise ValueError('请输入角色名称')
+        p = _activate_capture_target(data)
+        return jsonify({'ok': True, 'profile': p})
+    except ValueError as e:
+        return jsonify({'ok': False, 'error': str(e)}), 400
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
+
+
+@app.route('/api/profile/create_db', methods=['POST'])
+def api_profile_create_db():
+    """创建新的数据库文件"""
+    try:
+        data = request.get_json(silent=True) or {}
+        db_name = data.get('db_name', '').strip()
+
+        if not db_name:
+            return jsonify({'ok': False, 'error': '数据库名称不能为空'}), 400
+
+        # 清理文件名，只保留安全字符
+        safe_name = ''.join(c for c in db_name if c.isalnum() or c in ('_', '-', '一', '龥'))
+        if not safe_name:
+            return jsonify({'ok': False, 'error': '数据库名称包含非法字符'}), 400
+
+        # 生成数据库路径
+        db_path = os.path.join(BASE_DIR, f'stzb_{safe_name}.db')
+
+        # 检查是否已存在
+        if os.path.exists(db_path):
+            return jsonify({'ok': False, 'error': '数据库已存在'}), 400
+
+        # 创建数据库并初始化表结构
+        ensure_all_tables(db_path)
+        print(f'[profile] 创建新数据库: {db_path}')
+
+        return jsonify({'ok': True, 'db_path': db_path, 'db_name': safe_name})
+    except Exception as e:
+        return jsonify({'ok': False, 'error': str(e)}), 500
 
 
 @app.route('/api/status')
@@ -4707,18 +4794,8 @@ def run_app(open_browser=True, start_sniffer=True, host='127.0.0.1', port=8765):
     except Exception as e:
         print(f'[startup] 创建运行目录失败: {e}')
 
-    try:
-        import glob as _glob
-        _dbs_to_init = {_current_db_path}
-        for _f in _glob.glob(os.path.join(BASE_DIR, 'stzb*.db')):
-            _dbs_to_init.add(_f)
-        for _dbp in _dbs_to_init:
-            try:
-                ensure_all_tables(_dbp)
-            except Exception as _te:
-                print(f'[startup] 建表失败 {_dbp}: {_te}')
-    except Exception as _ie:
-        print(f'[startup] 自动建表失败: {_ie}')
+    if not profile_manager.get_capture_profile():
+        print('[capture] 等待前端选择数据库，选择前仅保留原始报文，不入库')
 
     if start_sniffer:
         try:
@@ -4740,4 +4817,4 @@ def run_app(open_browser=True, start_sniffer=True, host='127.0.0.1', port=8765):
 
 
 if __name__ == '__main__':
-    run_app(open_browser=True, start_sniffer=True, host='0.0.0.0', port=8080)
+    run_app(open_browser=False, start_sniffer=True, host='0.0.0.0', port=8080)

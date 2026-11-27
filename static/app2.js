@@ -1251,8 +1251,14 @@ async function loadBattlesAll(page){
   const ftype=document.getElementById('ba-ftype').value;
   const period=document.getElementById('ba-period').value;
   const url=`/api/battles_all?page=${_baPage}&size=50&player=${encodeURIComponent(player)}&union=${encodeURIComponent(union)}&result=${result}&fight_type=${ftype}&period=${period}`;
+  console.log('[全部战报] 请求URL:', url);
+  console.log('[全部战报] 筛选参数:', {player, union, result, ftype, period, page: _baPage});
   const r=await apiFetch(url);
-  if(!r)return;
+  console.log('[全部战报] API响应:', r);
+  if(!r){
+    console.error('[全部战报] 请求失败，无响应数据');
+    return;
+  }
   document.getElementById('ba-total').textContent=`共${r.total}条`;
   const b=document.getElementById('ba-body');b.innerHTML='';
   const RMAP={1:'badge-win',2:'badge-win',11:'badge-win',12:'badge-win',3:'badge-lose',4:'badge-lose',8:'badge-lose',13:'badge-lose',5:'badge-draw',0:'badge-draw'};
