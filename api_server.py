@@ -12,6 +12,7 @@ from realtime_writer import (start_writer_thread, event_queue, recent_events, _e
                              subscribe, unsubscribe, push_event,
                              parse_battle_monitor_13a4, build_battle_monitor_payload)
 import profile_manager
+import game_catalog
 from battle_engine_adapter import BattleEngineAdapter
 from intelligence.config_api import register_intelligence_config_api
 from intelligence.config_repository import IntelligenceConfigRepository
@@ -280,6 +281,7 @@ app = Flask(__name__, static_folder=os.path.join(RESOURCE_DIR, 'static'), static
 CORS(app)
 
 _PROTECTED_WRITE_ENDPOINTS = {
+    'api_catalog_import',
     'api_switch_profile',
     'api_refresh',
     'api_profile_switch',
@@ -564,7 +566,8 @@ _intelligence_snapshot_root = os.path.join(
     BASE_DIR, 'data', 'intelligence', 'client-9.2.2'
 )
 _intelligence_config_repository = IntelligenceConfigRepository(
-    _intelligence_snapshot_root
+    _intelligence_snapshot_root,
+    official_root=game_catalog.CONFIG_DIR,
 )
 register_intelligence_config_api(
     app,
@@ -4268,6 +4271,68 @@ def add_no_cache_headers(resp):
 def api_catalog_script():
     from game_catalog import browser_script
     return Response(browser_script(), mimetype='application/javascript')
+
+
+def _reload_game_catalog():
+    import game_catalog
+    import sim_data
+    from intelligence.config_repository import IntelligenceConfigRepository
+    for function in (game_catalog.load_table, game_catalog.hero_names, game_catalog.skill_names,
+                     game_catalog.official_metadata, game_catalog.browser_catalog, game_catalog.browser_script,
+                     sim_data.load_heroes, sim_data.load_skills, sim_data.load_portrait_manifest):
+        function.cache_clear()
+    heroes, skills = game_catalog.hero_names(), game_catalog.skill_names()
+    refreshed = IntelligenceConfigRepository(_intelligence_snapshot_root, official_root=game_catalog.CONFIG_DIR)
+    for name in ('realtime_writer', 'db_build', 'db_import', 'db_import_ext'):
+        module = sys.modules.get(name)
+        if module:
+            module.HERO_NAMES = {int(k): v for k, v in heroes.items()} if name == 'db_import_ext' else heroes
+            if hasattr(module, 'SKILL_NAMES'):
+                module.SKILL_NAMES = skills
+    _intelligence_config_repository.__dict__.update(refreshed.__dict__)
+
+
+@app.route('/api/catalog/import/preview', methods=['POST'])
+def api_catalog_import_preview():
+    return _catalog_import_request(preview=True)
+
+
+@app.route('/api/catalog/import', methods=['POST'])
+def api_catalog_import():
+    return _catalog_import_request(preview=False)
+
+
+def _catalog_import_request(preview):
+    from official_catalog import ImportFailure, OfficialCatalogImporter
+    if getattr(sys, 'frozen', False):
+        return jsonify({'ok': False, 'error': '官网配置导入目前需在源码运行模式下使用'}), 503
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get('url'), str):
+        return jsonify({'ok': False, 'error': '请提供 JSON 格式的官网 url'}), 400
+    try:
+        overwrite = body.get('overwrite', False)
+        digest = body.get('sourceSha256')
+        if not isinstance(overwrite, bool):
+            raise ImportFailure('overwrite 必须是布尔值')
+        if digest is not None and (not isinstance(digest, str) or not __import__('re').fullmatch(r'[0-9a-f]{64}', digest)):
+            raise ImportFailure('sourceSha256 必须是预览返回的 SHA-256')
+        if not preview and overwrite and not digest:
+            raise ImportFailure('更新已有条目需要先预览，并提交 sourceSha256')
+        importer = OfficialCatalogImporter(BASE_DIR, refresh=_reload_game_catalog)
+        result = importer.preview(body['url']) if preview else importer.import_url(body['url'], digest, overwrite)
+        if not preview:
+            push_event('catalog_changed', {'kind': result['kind'], 'id': result['id']})
+        return jsonify({'ok': True, **result})
+    except ImportFailure as error:
+        return jsonify({'ok': False, 'error': str(error)}), error.status
+    except Exception as error:
+        app.logger.exception('官网配置导入失败')
+        return jsonify({'ok': False, 'error': f'配置导入失败，未保留部分写入: {error}'}), 500
+
+
+@app.route('/catalog-import')
+def catalog_import_page():
+    return app.send_static_file('catalog-import.html')
 
 
 # ===== 静态文件 =====

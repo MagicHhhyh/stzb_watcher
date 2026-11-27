@@ -672,6 +672,7 @@ function connectSSE(){
     else if(evt.type==='battle_monitor_13a4'){ if(typeof renderBattleMonitor==='function') renderBattleMonitor(Object.assign({ok:true}, evt.data||{})); }
     else if(evt.type==='db_sync'){_sync++;document.getElementById('sc0-sync').textContent=_sync;}
     else if(evt.type==='chat_834'||evt.type==='battle_notice'){if(typeof onMsg834==='function')onMsg834(evt);}
+    else if(evt.type==='catalog_changed'){ location.reload(); }
     else if(evt.type==='profile_changed'){
       const p=evt.data||{};
       loadProfiles();

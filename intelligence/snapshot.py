@@ -186,10 +186,7 @@ def validate_snapshot_tables(root: Path) -> ValidationReport:
 
 
 def _write_json(path: Path, payload: dict) -> None:
-    path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    path.write_bytes((json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode('utf-8'))
 
 
 def _csv_rows(path: Path) -> int:
@@ -257,8 +254,7 @@ def sync_snapshot(
         validation=validation,
     )
     _write_json(output_root / "manifest.json", manifest.to_json())
-    (output_root / "checksums.sha256").write_text(
-        "".join(f"{item.sha256}  {item.target}\n" for item in manifest.files),
-        encoding="utf-8",
+    (output_root / "checksums.sha256").write_bytes(
+        "".join(f"{item.sha256}  {item.target}\n" for item in manifest.files).encode('utf-8')
     )
     return manifest

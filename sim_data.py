@@ -9,7 +9,7 @@
 import json
 import os
 from functools import lru_cache
-from game_catalog import load_table
+from game_catalog import load_table, official_metadata
 
 _BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 _PORTRAIT_ROOT = os.path.join(_BASE_DIR, "static", "hero-portraits")
@@ -46,6 +46,11 @@ def load_portrait_manifest():
 
 
 def _portrait_fields(hero_id, icon_id, manifest=None):
+    imported = official_metadata().get('heroes', {}).get(str(hero_id), {})
+    local_url = imported.get('image', {}).get('localUrl', '')
+    if local_url.startswith('/static/catalog-images/heroes/'):
+        return {'iconId': int(icon_id or hero_id), 'portraitUrl': local_url,
+                'portraitFallbackUrl': imported['image']['sourceUrl'], 'portraitLocal': True}
     manifest = (
         load_portrait_manifest()
         if manifest is None
@@ -104,6 +109,8 @@ def load_skills():
     skills = []
     for row in load_table("skill_table.csv"):
         skill_id = _to_int(row.get("skill_id"))
+        if official_metadata().get('skills', {}).get(str(skill_id), {}).get('displayOnly'):
+            continue
         if skill_id < 200000:
             continue
         raw_type = _to_int(row.get("skill_type"))
@@ -131,9 +138,26 @@ def load_skills():
 
 def hero_index():
     """{hero_id: hero_dict}，供 adapter 把 heroId 补全成 name/camp/army。"""
-    return {h["id"]: h for h in load_heroes()}
+    result = {h['id']: h for h in load_heroes()}
+    # 识别/战报展示还需要官网补录的未发布条目，不等同于模拟器可选名单。
+    for row in load_table('hero_table.csv'):
+        ident = _to_int(row.get('heroid'))
+        if ident in result or ident < 100000 or not row.get('name') or row['name'] == '默认画像':
+            continue
+        result[ident] = {'id': ident, 'name': row['name'], 'camp': _COUNTRY_TO_CAMP.get(_to_int(row.get('country')), 0),
+                         'army': _to_int(row.get('hero_type')), 'quality': _to_int(row.get('quality')),
+                         **_portrait_fields(ident, _to_int(row.get('icon_hero_id')) or ident)}
+    return result
 
 
 def skill_index():
     """{skill_id: skill_dict}，供 adapter 把 skillId 补全成战法名称。"""
-    return {s["id"]: s for s in load_skills()}
+    result = {s['id']: s for s in load_skills()}
+    for row in load_table('skill_table.csv'):
+        ident = _to_int(row.get('skill_id'))
+        if ident in result or ident <= 0 or not row.get('name'):
+            continue
+        result[ident] = {'id': ident, 'name': row['name'], 'desc': row.get('description', ''),
+                         'skill_type': _SKILL_TYPE_TO_FRONTEND.get(_to_int(row.get('skill_type')), 0),
+                         'level': row.get('skill_quality_level', ''), 'study': False}
+    return result

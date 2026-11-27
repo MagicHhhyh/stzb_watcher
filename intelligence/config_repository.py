@@ -4,8 +4,9 @@ from pathlib import Path
 
 
 class IntelligenceConfigRepository:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, official_root=None) -> None:
         self.root = Path(root)
+        self.official_root = Path(official_root) if official_root else None
         self.load_count = 0
         self._load()
 
@@ -14,6 +15,8 @@ class IntelligenceConfigRepository:
         self.manifest = json.loads(
             (self.root / "manifest.json").read_text(encoding="utf-8")
         )
+        ledger = self.official_root / 'official_imports.json' if self.official_root else None
+        self.official = json.loads(ledger.read_text(encoding='utf-8')) if ledger and ledger.exists() else {}
         self.heroes = self._rows("hero_table.csv", "heroid")
         self.skills = self._rows("skill_table.csv", "skill_id")
         self.details = self._rows("skill_detail_table.csv", "detail_id")
@@ -68,9 +71,11 @@ class IntelligenceConfigRepository:
             return None
         skill_id = _int(hero.get("skill_init"))
         skill = self.skill_by_id.get(skill_id)
+        imported = self.official.get('heroes', {}).get(str(hero_id))
         return {
             "datasetVersion": self.dataset_version,
-            "evidenceClass": "CONFIG_FACT",
+            "evidenceClass": "OFFICIAL_WEB" if imported else "CONFIG_FACT",
+            **({'officialSource': imported} if imported else {}),
             "hero": _hero_projection(hero, detailed=True),
             "initialSkill": _skill_projection(skill) if skill else None,
         }
@@ -113,9 +118,11 @@ class IntelligenceConfigRepository:
                     ),
                 }
             )
+        imported = self.official.get('skills', {}).get(str(skill_id))
         return {
             "datasetVersion": self.dataset_version,
-            "evidenceClass": "CONFIG_FACT",
+            "evidenceClass": "OFFICIAL_WEB" if imported else "CONFIG_FACT",
+            **({'officialSource': imported} if imported else {}),
             "skill": _skill_projection(skill, detailed=True),
             "details": details,
             "unresolvedDescription": "#" in str(skill.get("description") or ""),

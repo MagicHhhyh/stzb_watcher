@@ -4,10 +4,10 @@
   "datasetVersion": "client-9.2.2",
   "files": [
     {
-      "bytes": 1148020,
-      "rows": 2077,
-      "sha256": "af98cc6c41c905b5e72dea16ad57d5032bdfff58464f6050f4df3b7d39555589",
-      "source": "/Users/bytedance/stzb/hero_table.csv",
+      "bytes": 1148718,
+      "rows": 2078,
+      "sha256": "a9d263c87c265f1851afd0d16c9c98d64acb55ebd8345abb54f51b031662b221",
+      "source": "battle-engine/src/main/resources/battle-config/hero_table.csv",
       "target": "hero_table.csv"
     },
     {
@@ -21,21 +21,21 @@
       "bytes": 1688630,
       "rows": 12694,
       "sha256": "9ed63994c8d8fc40b054fec6b14f8b58f4f68e2d356995e4a47b8fc2b2b6185b",
-      "source": "/Users/bytedance/stzb/skill_detail_table.csv",
+      "source": "battle-engine/src/main/resources/battle-config/skill_detail_table.csv",
       "target": "skill_detail_table.csv"
     },
     {
       "bytes": 11754,
       "rows": 206,
       "sha256": "5f40e0d6b937daaa382c540c8026dd7dcf929901a3e8a7d5cb19796bf91b6d88",
-      "source": "/Users/bytedance/stzb/skill_effect_table.csv",
+      "source": "battle-engine/src/main/resources/battle-config/skill_effect_table.csv",
       "target": "skill_effect_table.csv"
     },
     {
-      "bytes": 1232250,
-      "rows": 6572,
-      "sha256": "ad52232bd3f0bdbd872747f2a95f53db314a7a426365e5cccdff0a50d1510ea9",
-      "source": "/Users/bytedance/stzb/skill_table.csv",
+      "bytes": 1232844,
+      "rows": 6573,
+      "sha256": "9d1f989a0fb6696d5f9c151a118a112235d832f529bf0d6ee0e8d55f43f1e713",
+      "source": "battle-engine/src/main/resources/battle-config/skill_table.csv",
       "target": "skill_table.csv"
     },
     {
@@ -46,19 +46,19 @@
       "target": "world_scene_schema.json"
     }
   ],
-  "generatedAt": "2026-08-14T22:17:40+08:00",
+  "generatedAt": "2026-11-27T13:43:48+08:00",
   "privacy": {
     "containsAccountData": false,
     "containsCaptureData": false,
     "containsPlayerOrAllianceData": false
   },
   "validation": {
-    "hero_rows": 2077,
+    "hero_rows": 2078,
     "missing_effects": [],
     "missing_initial_skills": [],
     "missing_main_details": [],
     "skill_detail_rows": 12694,
     "skill_effect_rows": 206,
-    "skill_rows": 6572
+    "skill_rows": 6573
   }
 }

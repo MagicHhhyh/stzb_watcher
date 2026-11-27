@@ -2,6 +2,8 @@
 
 ## 现在应该改哪里
 
+从率土官网资料页补录武将/战法，可使用新增的 [官网资料导入页面与接口](OFFICIAL_CATALOG_IMPORT.md)。它自动解析、保存图片、更新源表并同步派生资源，不需要手工修改多份文件。
+
 唯一需要维护的配置目录：`battle-engine/src/main/resources/battle-config/`。
 
 | 文件 | 内容 |
@@ -11,6 +13,7 @@
 | `skill_detail_table.csv` | 战法细节和效果关联 |
 | `skill_effect_table.csv` | 效果定义 |
 | `hero_extra.json`、`skill_extra.json` | 引擎仍使用的补充资料；字段结构与核心表不同，不能当成重复名单删除 |
+| `official_imports.json` | 官网导入记录、资料完整性和图片来源；由导入接口维护 |
 
 四张 CSV 和两份补充 JSON 属于同一目录下的不同数据模型，不是六份可以相互替代的名单。
 

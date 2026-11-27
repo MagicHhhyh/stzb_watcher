@@ -1,0 +1,66 @@
+{
+  "heroes": {
+    "100841": {
+      "url": "https://stzb.163.com/herolist/100841.html",
+      "sha256": "752075cf3959e219a245334f124fd592b262398a568c57e07dc10a857d617bcb",
+      "importedAt": "2026-11-27T05:41:00.711025+00:00",
+      "fields": [
+        "name",
+        "country",
+        "country_name",
+        "hero_type",
+        "description",
+        "cost",
+        "hit_range",
+        "attack_base",
+        "defence_base",
+        "intel_base",
+        "speed_base",
+        "destroy_base",
+        "quality",
+        "quality_name",
+        "icon_hero_id"
+      ],
+      "displayOnly": true,
+      "image": {
+        "sourceUrl": "https://g0.gph.netease.com/ngsocial/community/stzb/cn/cards/cut/card_medium_100841.jpg?gameid=g10",
+        "sha256": "1ccb7138cab79f8cb08ca93d669c6d76db71defaa2aa8cb84f86848c84444e7e",
+        "localUrl": "/static/catalog-images/heroes/100841.jpg"
+      },
+      "details": {
+        "基础战法": "光武中兴：为我军兵力最低的单体恢复2次兵力（恢复率 225.0%，受谋略属性影响），每次目标独立判定；随后对5距离内敌方目标随机发动落雷、落石、绝水遏敌中的1个战法（跳过准备回合），每当【光武中兴】造成恢复效果时，有30.0%几率（受谋略属性影响）额外随机发动1个上述战法；单回合内上述3个战法均发动后，使敌军全体降低20.0士气",
+        "可拆战法": "未雨绸缪：下回合开始后，2回合内自身下一次造成策略伤害的主动战法发动后可再次发动一次（跳过准备回合），造成原战法50.0%的伤害和恢复效果，该战法造成的伤害无视目标30.0%的谋略属性（受谋略属性影响）"
+      }
+    }
+  },
+  "skills": {
+    "200301": {
+      "url": "https://stzb.163.com/jinenglist/200301.html",
+      "sha256": "9750dbd51f0ebd92f243c1d13c17185d4a232e75be3c0dbc6dd4285db238a382",
+      "importedAt": "2026-11-27T05:40:57.329171+00:00",
+      "fields": [
+        "name",
+        "description",
+        "brief_description",
+        "skill_quality_level",
+        "hit_range",
+        "target_description",
+        "skill_type",
+        "probability_max"
+      ],
+      "displayOnly": true,
+      "image": {
+        "sourceUrl": "https://g0.gph.netease.com/ngsocial/community/stzb/front_end/img/jineng/tactics_002.png?gameid=g10",
+        "sha256": "bfe0c5cfeb38c6cae868f512c07cb4f401b862d0080b865adf0ff7504af40950",
+        "localUrl": "/static/catalog-images/skills/200301.png"
+      },
+      "details": {
+        "兵种类型": [
+          "弓",
+          "步",
+          "骑"
+        ]
+      }
+    }
+  }
+}

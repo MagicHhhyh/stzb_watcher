@@ -87,6 +87,8 @@ class GameCatalogSyncTest(unittest.TestCase):
             self.assertEqual(synchronize(root), [])
             snapshot = root / 'data/intelligence/client-9.2.2'
             manifest = json.loads((snapshot / 'manifest.json').read_text(encoding='utf-8'))
+            for name in ('manifest.json', 'land_intelligence_rules.json', 'world_scene_schema.json'):
+                self.assertNotIn(b'\r\n', (snapshot / name).read_bytes())
             manifest['files'][0]['sha256'] = 'invalid'
             (snapshot / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
             android_copy = root / 'astzb/battle-engine-android/src/main/resources/battle-config/hero_table.csv'

@@ -32,7 +32,11 @@ def outputs(root):
     def read(name):
         with (source / name).open(encoding='utf-8-sig', newline='') as handle:
             return list(csv.DictReader(handle))
-    catalog = game_catalog.project_browser_catalog(read('hero_table.csv'), read('skill_table.csv'))
+    ledger = source / 'official_imports.json'
+    official = json.loads(ledger.read_text(encoding='utf-8')) if ledger.exists() else None
+    if ledger.exists():
+        result[android / 'official_imports.json'] = ledger.read_bytes()
+    catalog = game_catalog.project_browser_catalog(read('hero_table.csv'), read('skill_table.csv'), official)
     fields = ('iconId', 'type', 'name', 'uniqueName', 'country', 'quality')
     heroes = {key: {name: row[name] for name in fields} for key, row in catalog['heroes'].items()}
     for name, value in (('herocfg.json', heroes), ('skillcfg.json', catalog['skills'])):
@@ -75,7 +79,7 @@ def synchronize(root=ROOT, write=False):
             for item in manifest['files']:
                 if item['target'] in game_catalog.TABLES:
                     item['source'] = (source / item['target']).relative_to(root).as_posix()
-            manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            manifest_path.write_bytes((json.dumps(manifest, ensure_ascii=False, indent=2) + '\n').encode('utf-8'))
         for path in drift:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(expected[path])

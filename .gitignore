@@ -72,6 +72,10 @@ hero_image/
 !static/hero-portraits/**/*.webp
 !static/hero-portraits/**/*.svg
 !static/hero-portraits/**/*.json
+!static/catalog-images/
+!static/catalog-images/**/*.jpg
+!static/catalog-images/**/*.png
+!static/catalog-images/**/*.webp
 
 # frp 二进制
 frp/

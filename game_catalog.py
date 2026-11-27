@@ -45,7 +45,14 @@ def skill_names():
             if integer(row['skill_id']) > 0 and row.get('name', '').strip()}
 
 
-def project_browser_catalog(hero_rows, skill_rows):
+@lru_cache(maxsize=1)
+def official_metadata():
+    path = CONFIG_DIR / 'official_imports.json'
+    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {'heroes': {}, 'skills': {}}
+
+
+def project_browser_catalog(hero_rows, skill_rows, official=None):
+    official = official or {'heroes': {}, 'skills': {}}
     heroes = {}
     for row in hero_rows:
         hero_id = integer(row['heroid'])
@@ -59,10 +66,14 @@ def project_browser_catalog(hero_rows, skill_rows):
             'id': hero_id, 'name': name, 'iconId': icon, 'country': country, 'type': army,
             'uniqueName': f'{name}-{country}-{army}',
             # 源表 quality 为从零开始的品质枚举，旧页面的 quality 表示星数。
-            'quality': integer(row.get('quality')) + 1,
+            'quality': integer(row.get('quality')) + 1 if row.get('quality', '') != '' else 0,
             'rarity': {3: 'R', 4: 'SR', 5: 'SSR'}.get(integer(row.get('quality')), ''),
             'avatar': f'https://g0.gph.netease.com/ngsocial/community/stzb/cn/cards/cut/card_small_{icon}.jpg',
         }
+        imported = official.get('heroes', {}).get(str(hero_id), {})
+        if imported.get('image', {}).get('localUrl'):
+            heroes[str(hero_id)]['avatar'] = imported['image']['localUrl']
+            heroes[str(hero_id)]['sourceUrl'] = imported['url']
     skills = {
         str(integer(row['skill_id'])): {
             'name': row['name'].strip(),
@@ -72,12 +83,16 @@ def project_browser_catalog(hero_rows, skill_rows):
         for row in skill_rows
         if integer(row['skill_id']) > 0 and row.get('name', '').strip()
     }
+    for ident, imported in official.get('skills', {}).items():
+        if ident in skills:
+            skills[ident]['iconUrl'] = imported.get('image', {}).get('localUrl', '')
+            skills[ident]['sourceUrl'] = imported['url']
     return {'heroes': heroes, 'skills': skills}
 
 
 @lru_cache(maxsize=1)
 def browser_catalog():
-    return project_browser_catalog(load_table('hero_table.csv'), load_table('skill_table.csv'))
+    return project_browser_catalog(load_table('hero_table.csv'), load_table('skill_table.csv'), official_metadata())
 
 
 @lru_cache(maxsize=1)

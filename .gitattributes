@@ -1,7 +1,7 @@
 data/intelligence/**/*.csv -text whitespace=-blank-at-eol,-blank-at-eof
 data/intelligence/**/*.json text eol=lf
-battle-engine/src/main/resources/battle-config/*.csv -text
-astzb/battle-engine-android/src/main/resources/battle-config/*.csv -text
+battle-engine/src/main/resources/battle-config/*.csv -text whitespace=cr-at-eol
+astzb/battle-engine-android/src/main/resources/battle-config/*.csv -text whitespace=cr-at-eol
 battle-engine/src/main/resources/battle-config/*.json text eol=lf
 astzb/battle-engine-android/src/main/resources/battle-config/*.json text eol=lf
 astzb/app/src/main/assets/herocfg.json text eol=lf
