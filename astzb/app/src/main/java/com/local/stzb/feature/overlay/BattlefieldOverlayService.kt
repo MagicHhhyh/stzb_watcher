@@ -56,6 +56,8 @@ class BattlefieldOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
     private var params: WindowManager.LayoutParams? = null
     private var collapsed by mutableStateOf(true)
     private var panelSize by mutableStateOf(OverlayPanelSize(292f, 340f))
+    private val overlayPreferences by lazy { getSharedPreferences("battlefield_overlay_size", MODE_PRIVATE) }
+    private var preferredSize = OverlayPanelSize(292f, 340f)
     private val panelWidthDp get() = panelSize.widthDp
     private val panelHeightDp get() = panelSize.heightDp
 
@@ -66,6 +68,7 @@ class BattlefieldOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
         savedStateController.performRestore(null)
         registry.currentState = Lifecycle.State.CREATED
         windowManager = getSystemService(WindowManager::class.java)
+        preferredSize = OverlayPanelSize(overlayPreferences.getFloat("width", 292f), overlayPreferences.getFloat("height", 340f))
         updatePanelBounds()
         OverlayServiceState.setRunning(true)
         startForegroundCompat()
@@ -102,7 +105,7 @@ class BattlefieldOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
     private fun updatePanelBounds() {
         val bounds = windowManager.currentWindowMetrics.bounds
         val density = resources.displayMetrics.density
-        panelSize = compactOverlayPanel(bounds.width() / density, bounds.height() / density)
+        panelSize = clampOverlayPanel(preferredSize, bounds.width() / density, bounds.height() / density)
     }
 
     override fun onDestroy() {
@@ -148,6 +151,16 @@ class BattlefieldOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
                     panelWidth = panelWidthDp.dp,
                     panelHeight = panelHeightDp.dp,
                     onSearchModeChange = ::setSearchFocus,
+                    onResizeBy = { dx, dy ->
+                        preferredSize = OverlayPanelSize(panelWidthDp + dx / density, panelHeightDp + dy / density)
+                        updatePanelBounds()
+                        preferredSize = panelSize
+                        resize(false)
+                    },
+                    onResizeFinished = {
+                        overlayPreferences.edit().putFloat("width", preferredSize.widthDp)
+                            .putFloat("height", preferredSize.heightDp).apply()
+                    },
                 )
             }
         }
@@ -168,7 +181,7 @@ class BattlefieldOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
         val layout = params ?: return
         if (toCollapsed) setSearchFocus(false)
         layout.width = if (toCollapsed) dp(48) else (panelWidthDp * resources.displayMetrics.density).toInt()
-        layout.height = if (toCollapsed) dp(48) else WindowManager.LayoutParams.WRAP_CONTENT
+        layout.height = if (toCollapsed) dp(48) else (panelHeightDp * resources.displayMetrics.density).toInt()
         moveBy(0, 0)
     }
 

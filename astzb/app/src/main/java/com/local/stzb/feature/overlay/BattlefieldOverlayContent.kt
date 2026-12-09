@@ -32,6 +32,11 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import com.local.stzb.feature.battlefield.ArrivalWindowEditor
 import com.local.stzb.feature.battlefield.arrivalFilterClock
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 
 @Composable
 fun BattlefieldOverlayContent(
@@ -44,6 +49,8 @@ fun BattlefieldOverlayContent(
     panelWidth: Dp = 292.dp,
     panelHeight: Dp = 340.dp,
     onSearchModeChange: (Boolean) -> Unit = {},
+    onResizeBy: (Float, Float) -> Unit = { _, _ -> },
+    onResizeFinished: () -> Unit = {},
 ) {
     var filters by remember { mutableStateOf(OverlayFilters()) }
     var editing by remember { mutableStateOf(false) }
@@ -66,10 +73,25 @@ fun BattlefieldOverlayContent(
         return
     }
     Surface(
-        modifier = Modifier.width(panelWidth).heightIn(max = panelHeight).testTag("overlay-panel"), shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.width(panelWidth).height(panelHeight).testTag("overlay-panel").pointerInput(Unit) {
+            // 手势坐标以窗口左上角为原点，不能绑定到随缩放移动的手柄上。
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val handle = 28.dp.toPx()
+                if (down.position.x < size.width - handle || down.position.y < size.height - handle) return@awaitEachGesture
+                down.consume()
+                drag(down.id) { change ->
+                    val amount = change.positionChange()
+                    change.consume()
+                    onResizeBy(amount.x, amount.y)
+                }
+                onResizeFinished()
+            }
+        }, shape = RoundedCornerShape(14.dp),
         color = Color(0xEB141D2F), shadowElevation = 6.dp,
     ) {
-        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box {
+        Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(dragHandleModifier.weight(1f)) {
                     Text("战场队伍", color = Color.White, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
@@ -120,10 +142,16 @@ fun BattlefieldOverlayContent(
             if (teams.isEmpty()) {
                 Text(if (state.teams.isEmpty()) "等待战场队伍数据" else "没有匹配队伍，请调整筛选", color = Color(0xFFCBD5E1), fontSize = 12.sp, lineHeight = 15.sp, modifier = Modifier.padding(8.dp))
                 if (filters != OverlayFilters()) Text("清除筛选", color = Color(0xFF67E8F9), modifier = Modifier.clickable { filters = OverlayFilters() })
-            } else LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 240.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 items(teams, key = { it.identity.ifBlank { "${it.teamId}:${it.playerName}" } }) { team -> OverlayTeamRow(team) }
             }
             state.error?.let { Text(it, color = Color(0xFFFCA5A5), fontSize = 10.sp, lineHeight = 13.sp, maxLines = 2) }
+        }
+        Box(Modifier.align(Alignment.BottomEnd).size(28.dp).testTag("overlay-resize-handle")
+            .semantics { contentDescription = "拖动调整悬浮窗大小" }
+            , contentAlignment = Alignment.Center) {
+            Text("◢", color = Color(0xFF67E8F9), fontSize = 18.sp)
+        }
         }
     }
 }

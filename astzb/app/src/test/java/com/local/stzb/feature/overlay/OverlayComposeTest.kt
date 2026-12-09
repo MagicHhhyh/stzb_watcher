@@ -4,6 +4,14 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import android.os.Looper
+import android.view.View
+import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import com.local.stzb.core.designsystem.AstzbTheme
@@ -21,6 +29,47 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class OverlayComposeTest {
     @get:Rule val compose = createEmptyComposeRule()
+    @GraphicsMode(GraphicsMode.Mode.LEGACY)
+    @Test fun cornerDragChangesPanelBoundsAndCollapseKeepsSelectedSize() {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
+        try {
+            val density = controller.get().resources.displayMetrics.density
+            val selectedSize = mutableStateOf(OverlayPanelSize(292f, 340f))
+            fun settleResize() {
+                repeat(3) {
+                    compose.mainClock.advanceTimeBy(100)
+                    shadowOf(Looper.getMainLooper()).idle()
+                    val decor = controller.get().window.decorView
+                    decor.measure(View.MeasureSpec.makeMeasureSpec(decor.width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(decor.height, View.MeasureSpec.EXACTLY))
+                    decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
+                }
+            }
+            controller.get().setContent { AstzbTheme { Box(Modifier.fillMaxSize()) {
+                var size by selectedSize
+                var collapsed by remember { mutableStateOf(false) }
+                BattlefieldOverlayContent(OverlayMonitorState(), collapsed, { collapsed = true }, { collapsed = false }, {}, Modifier,
+                    panelWidth = size.widthDp.dp, panelHeight = size.heightDp.dp,
+                    onResizeBy = { x, y -> size = clampOverlayPanel(OverlayPanelSize(size.widthDp + x / density, size.heightDp + y / density), 390f, 844f) })
+            } } }
+            val initial = compose.onNodeWithTag("overlay-panel").fetchSemanticsNode().boundsInRoot
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithTag("overlay-resize-handle").performTouchInput {
+                down(center); moveBy(Offset(70 * density, 80 * density)); up()
+            }
+            settleResize()
+            assertTrue("手势结果：${selectedSize.value}", selectedSize.value.widthDp > 292f)
+            val enlarged = compose.onNodeWithTag("overlay-panel").fetchSemanticsNode().boundsInRoot
+            assertTrue("$initial → $enlarged", enlarged.width > initial.width)
+            assertTrue("$initial → $enlarged", enlarged.height > initial.height)
+            compose.onNodeWithContentDescription("折叠悬浮窗").performClick()
+            settleResize()
+            compose.onNodeWithTag("overlay-resize-handle").assertDoesNotExist()
+            compose.onNodeWithContentDescription("展开悬浮窗").performClick()
+            settleResize()
+            assertEquals(enlarged, compose.onNodeWithTag("overlay-panel").fetchSemanticsNode().boundsInRoot)
+        } finally { controller.pause().stop().destroy() }
+    }
     @Test fun realComposeLayoutSupportsCombinedSearchAndDisplaysSkillsInCompactBounds() {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
         try {
