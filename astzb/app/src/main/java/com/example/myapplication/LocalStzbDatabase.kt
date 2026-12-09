@@ -1441,6 +1441,7 @@ object LocalStzbRepository {
             battles.forEach { incoming ->
                 val existing = loadFullBattle(incoming.battleId)
                 val battle = BattleReportMerge.merge(existing, incoming)
+                if (existing == battle) return@forEach
                 database.insertWithOnConflict(
                     "battles_v2",
                     null,
@@ -1726,6 +1727,53 @@ object LocalStzbRepository {
             attackerHeroes = heroes.filter { it.side == "atk" },
             defenderHeroes = heroes.filter { it.side == "def" },
         )
+    }
+
+    private var companionJournalDatabase: String? = null
+
+    @Synchronized
+    fun companionChanges(after: Long, limit: Int = 100, expectedDatabase: String? = null): JSONObject {
+        require(after >= 0 && limit in 1..100)
+        val database = db()
+        check(expectedDatabase == null || File(database.path).name == expectedDatabase) { "本地数据库已切换，请重新配对" }
+        if (companionJournalDatabase != database.path) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS companion_battle_changes(seq INTEGER PRIMARY KEY AUTOINCREMENT,battle_id INTEGER NOT NULL UNIQUE)")
+            database.execSQL("CREATE TRIGGER IF NOT EXISTS companion_battle_insert AFTER INSERT ON battles_v2 BEGIN INSERT OR REPLACE INTO companion_battle_changes(battle_id) VALUES(NEW.battle_id); END")
+            database.execSQL("CREATE TRIGGER IF NOT EXISTS companion_battle_update AFTER UPDATE ON battles_v2 BEGIN INSERT OR REPLACE INTO companion_battle_changes(battle_id) VALUES(NEW.battle_id); END")
+            for (table in listOf("battle_heroes", "battle_skills")) {
+                for (event in listOf("INSERT", "UPDATE", "DELETE")) {
+                    val origin = if (event == "DELETE") "OLD" else "NEW"
+                    database.execSQL("CREATE TRIGGER IF NOT EXISTS companion_${table}_${event.lowercase()} AFTER $event ON $table BEGIN INSERT OR REPLACE INTO companion_battle_changes(battle_id) VALUES($origin.battle_id); END")
+                }
+            }
+            database.execSQL("INSERT INTO companion_battle_changes(battle_id) SELECT b.battle_id FROM battles_v2 b WHERE NOT EXISTS (SELECT 1 FROM companion_battle_changes c WHERE c.battle_id=b.battle_id) ORDER BY b.battle_id")
+            companionJournalDatabase = database.path
+        }
+        val records = JSONArray()
+        var cursor = after
+        var more = false
+        database.rawQuery("SELECT c.seq,b.raw_json,b.battle_id FROM companion_battle_changes c JOIN battles_v2 b ON b.battle_id=c.battle_id WHERE c.seq>? ORDER BY c.seq LIMIT ?", arrayOf(after.toString(), (limit + 1).toString())).use { rows ->
+            while (rows.moveToNext()) {
+                if (records.length() == limit) { more = true; break }
+                val payload = JSONObject(rows.getString(1))
+                val heroes = loadBattleHeroes(rows.getInt(2))
+                for ((side, prefix) in listOf("atk" to "attack", "def" to "defend")) {
+                    val known = heroes.filter { it.side == side && it.heroId > 0 }
+                    val rawCount = payload.optString("${prefix}_all_hero_info").split(';').count { it.isNotBlank() }
+                    if (known.size > rawCount) payload.put("${prefix}_all_hero_info", known.joinToString(";", postfix = ";") { "${it.heroId},${it.level},${it.maxHp},${it.remainHp},${it.damageTaken}" })
+                }
+                check(payload.optInt("battle_id") > 0) { "本地战报原文不完整，无法同步" }
+                cursor = rows.getLong(0)
+                records.put(JSONObject().put("seq", cursor).put("payload", payload))
+            }
+        }
+        return JSONObject().put("records", records).put("nextCursor", cursor).put("hasMore", more)
+    }
+
+    @Synchronized
+    fun companionApply(expectedDatabase: String, battles: List<LocalFullBattle>) {
+        check(File(db().path).name == expectedDatabase) { "本地数据库已切换，本批战报未写入" }
+        saveFullBattles(battles)
     }
 
     private fun loadBattleHeroes(battleId: Int): List<LocalBattleHero> {

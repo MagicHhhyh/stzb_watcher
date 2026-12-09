@@ -283,6 +283,7 @@ app = Flask(__name__, static_folder=os.path.join(RESOURCE_DIR, 'static'), static
 CORS(app)
 
 _PROTECTED_WRITE_ENDPOINTS = {
+    'companion_open_pairing',
     'api_catalog_import',
     'api_switch_profile',
     'api_refresh',
@@ -596,6 +597,26 @@ register_query_agent_api(
     research_repository=_intelligence_research_repository,
 )
 register_score_center_api(app, get_db)
+from companion_api import register_companion_api
+from realtime_writer import parse_battle_0a as _companion_parse, upsert_battle_0a as _companion_upsert
+
+def _companion_current_profile():
+    selected = profile_manager.get_capture_profile()
+    if selected:
+        return selected
+    saved = profile_manager.load_current_profile()
+    if saved.get('db_path') and os.path.abspath(saved['db_path']) == os.path.abspath(_current_db_path):
+        return saved
+    return None
+
+_companion_service = register_companion_api(app, BASE_DIR, _companion_current_profile,
+                                          ensure_all_tables, _companion_parse, _companion_upsert,
+                                          notify=lambda count: push_event('battle_sync', {'count': count}))
+
+
+@app.route('/companion')
+def companion_page():
+    return app.send_static_file('companion.html')
 
 def get_bv2_cols(conn):
     """缓存 battles_v2 列信息，避免接口里频繁 PRAGMA table_info。"""

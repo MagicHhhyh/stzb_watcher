@@ -34,6 +34,7 @@ data class BattlefieldTeamContext(
     val stateText: String = "",
     val destinationText: String = "",
     val arrivalAt: Long? = null,
+    val unionName: String = "",
 )
 
 data class BattlefieldTeamPresentation(

@@ -30,6 +30,7 @@ val hasReleaseSigning =
         !keystoreProperties.getProperty("keyPassword").isNullOrBlank()
 
 android {
+    testBuildType = providers.gradleProperty("stzbTestBuildType").orElse("debug").get()
     namespace = "com.example.myapplication"
     compileSdk = 35
     buildToolsVersion = "35.0.1"
@@ -41,8 +42,8 @@ android {
         applicationId = "com.local.stzb.random"
         minSdk = 33
         targetSdk = 35
-        versionCode = 10007
-        versionName = "1.0.5"
+        versionCode = 10100
+        versionName = "1.1.0"
         buildConfigField("boolean", "PERSONAL_USE", "false")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -108,6 +109,7 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions { unitTests.isIncludeAndroidResources = true }
 
     if (hasUsableNdk) {
         externalNativeBuild {
@@ -141,6 +143,9 @@ dependencies {
     testImplementation(libs.turbine)
     testImplementation(libs.json)
     testImplementation(libs.mockwebserver)
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.uiautomator)

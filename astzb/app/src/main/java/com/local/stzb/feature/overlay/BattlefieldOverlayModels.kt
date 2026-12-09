@@ -1,6 +1,6 @@
 package com.local.stzb.feature.overlay
 
-data class OverlayHero(val name: String, val advance: Int)
+data class OverlayHero(val name: String, val advance: Int, val skills: List<String> = emptyList(), val position: String = "")
 
 data class OverlayTeam(
     val teamId: Int,
@@ -11,7 +11,18 @@ data class OverlayTeam(
     val arrivalAt: Long?,
     val updatedAt: Long,
     val winRate: Double?,
+    val unionName: String = "",
+    val identity: String = "",
 )
+
+data class OverlayFilters(val player: String = "", val hero: String = "", val union: String = "")
+
+fun filterOverlayTeams(teams: List<OverlayTeam>, filter: OverlayFilters): List<OverlayTeam> = teams.filter { team ->
+    (filter.player.isBlank() || team.playerName.contains(filter.player.trim(), ignoreCase = true)) &&
+    (filter.hero.isBlank() || team.heroes.any { hero ->
+        hero.name.contains(filter.hero.trim(), ignoreCase = true) || hero.skills.any { it.contains(filter.hero.trim(), ignoreCase = true) }
+    }) && (filter.union.isBlank() || team.unionName == filter.union)
+}
 
 data class OverlayMonitorState(
     val teams: List<OverlayTeam> = emptyList(),

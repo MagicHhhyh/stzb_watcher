@@ -1470,7 +1470,7 @@ def _refresh_lineup_index(conn, battle_id):
         upsert_lineup_index(conn, battle)
 
 
-def upsert_battle_0a(conn, b):
+def upsert_battle_0a(conn, b, profile_id=None):
     """将 0000000a 战报写入 battles_v2 及相关表（照搬 stzbHelper Report struct 全字段）"""
     ensure_battles_v2_team_columns(conn)
     db_cols = {r[1] for r in conn.execute('PRAGMA table_info(battles_v2)').fetchall()}
@@ -1537,7 +1537,7 @@ def upsert_battle_0a(conn, b):
     # attendance
     try:
         import profile_manager as _pm_att
-        _att_pid = _pm_att.get_current_profile_id()
+        _att_pid = profile_id if profile_id is not None else _pm_att.get_current_profile_id()
     except:
         _att_pid = ''
     try:

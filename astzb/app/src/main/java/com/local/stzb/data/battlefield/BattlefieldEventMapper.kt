@@ -53,6 +53,7 @@ object BattlefieldEventMapper {
                 if (lineup.isEmpty()) add("武将与兵力：尚未匹配到已记录战报")
             },
             teamContext = BattlefieldTeamContext(
+                unionName = move.ownerUnion,
                 ownerUid = move.ownerUid.takeIf { it > 0 } ?: move.subjectId,
                 armyHeroType = move.armyHeroType,
                 stateText = armyStateText(move.moveType),

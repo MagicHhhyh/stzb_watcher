@@ -11,24 +11,34 @@ class OverlayTeamStore {
     private val mutableState = MutableStateFlow(OverlayMonitorState())
     val state: StateFlow<OverlayMonitorState> = mutableState.asStateFlow()
 
-    fun accept(snapshot: BattlefieldSnapshot): OverlayMonitorState {
+    fun accept(snapshot: BattlefieldSnapshot): OverlayMonitorState = acceptSnapshot(snapshot, false)
+
+    fun acceptCurrent(snapshot: BattlefieldSnapshot): OverlayMonitorState = acceptSnapshot(snapshot, true)
+
+    private fun acceptSnapshot(snapshot: BattlefieldSnapshot, current: Boolean): OverlayMonitorState {
+        if (current) teams.clear()
         snapshot.events.sortedBy { it.occurredAt }.forEach { event ->
             val target = event.target as? EventTarget.Team ?: return@forEach
             val presentation = event.teamPresentation
             val player = event.title.substringBefore(" · ").ifBlank { "未知玩家" }
-            val identity = event.overlayIdentity(target.teamId)
+            val identity = if (current) "team-id:${target.teamId}" else event.overlayIdentity(target.teamId)
             teams.remove(identity)
             teams[identity] = OverlayTeam(
                 teamId = target.teamId,
+                identity = identity,
                 playerName = player,
                 stateText = presentation?.stateText ?: event.teamContext?.stateText ?: event.fallbackState(),
-                heroes = presentation?.heroes?.take(3)?.map { OverlayHero(it.name, it.advance) }.orEmpty(),
+                heroes = presentation?.heroes?.take(3)?.map {
+                    OverlayHero(it.name, it.advance, it.skills.map { skill -> skill.name + if (skill.level > 0) " Lv.${skill.level}" else "" }, it.positionLabel)
+                }.orEmpty(),
+                unionName = event.teamContext?.unionName?.ifBlank { event.title.substringAfter(" · ", "") }
+                    ?: event.title.substringAfter(" · ", ""),
                 destination = presentation?.destinationText ?: event.teamContext?.destinationText ?: event.fallbackDestination(),
                 arrivalAt = presentation?.arrivalAt ?: event.teamContext?.arrivalAt,
                 updatedAt = event.occurredAt,
                 winRate = presentation?.winRate,
             )
-            while (teams.size > TEAM_LIMIT) {
+            while (!current && teams.size > TEAM_LIMIT) {
                 teams.remove(teams.keys.first())
             }
         }

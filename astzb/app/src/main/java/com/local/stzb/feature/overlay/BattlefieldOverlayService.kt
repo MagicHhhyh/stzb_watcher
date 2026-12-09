@@ -3,12 +3,15 @@ package com.local.stzb.feature.overlay
 import android.app.*
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -31,6 +34,13 @@ import com.local.stzb.StzbAppActivity
 import com.local.stzb.StzbApplication
 import com.local.stzb.auth.AuthEntryGuard
 import com.local.stzb.core.designsystem.AstzbTheme
+import com.local.stzb.data.battlefield.AndroidLegacyBattlefieldSource
+import com.local.stzb.data.battlefield.BattlefieldEventMapper
+import com.example.myapplication.Local13A2TeamInsight
+import com.local.stzb.domain.battlefield.BattlefieldSnapshot
+import com.local.stzb.domain.battlefield.BattlefieldMetrics
+import com.local.stzb.domain.battlefield.CaptureStatus
+import hev.sockstun.Preferences
 import kotlinx.coroutines.*
 
 class BattlefieldOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
@@ -44,7 +54,10 @@ class BattlefieldOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
     private lateinit var windowManager: WindowManager
     private var overlayView: ComposeView? = null
     private var params: WindowManager.LayoutParams? = null
-    private var collapsed by mutableStateOf(false)
+    private var collapsed by mutableStateOf(true)
+    private var panelSize by mutableStateOf(OverlayPanelSize(292f, 340f))
+    private val panelWidthDp get() = panelSize.widthDp
+    private val panelHeightDp get() = panelSize.heightDp
 
     override fun onCreate() {
         super.onCreate()
@@ -53,17 +66,23 @@ class BattlefieldOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
         savedStateController.performRestore(null)
         registry.currentState = Lifecycle.State.CREATED
         windowManager = getSystemService(WindowManager::class.java)
+        updatePanelBounds()
         OverlayServiceState.setRunning(true)
         startForegroundCompat()
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         addOverlay()
         registry.currentState = Lifecycle.State.STARTED
-        val repository = (application as StzbApplication).battlefieldRepository
-        scope.launch { repository.observeSnapshot().collect(store::accept) }
-        scope.launch(Dispatchers.Default) {
+        val source = AndroidLegacyBattlefieldSource(Preferences(this))
+        scope.launch {
             while (isActive) {
-                runCatching { repository.refresh() }.onFailure { store.reportError(it.message ?: "刷新失败") }
-                delay(2_000)
+                try {
+                    val data = withContext(Dispatchers.IO) { source.read() }
+                    val events = data.moves.map { BattlefieldEventMapper.fromMove(it, data.teamInsights[it.teamId] ?: Local13A2TeamInsight.empty()) }
+                    store.acceptCurrent(BattlefieldSnapshot(CaptureStatus(data.captureRunning, "", data.lastEventAt),
+                        BattlefieldMetrics(data.moves.size, 0, 0, 0), events))
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (error: Exception) { store.reportError(error.message ?: "刷新失败") }
+                delay(3_000)
             }
         }
     }
@@ -74,6 +93,17 @@ class BattlefieldOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::windowManager.isInitialized) { updatePanelBounds(); resize(collapsed) }
+    }
+
+    private fun updatePanelBounds() {
+        val bounds = windowManager.currentWindowMetrics.bounds
+        val density = resources.displayMetrics.density
+        panelSize = compactOverlayPanel(bounds.width() / density, bounds.height() / density)
+    }
 
     override fun onDestroy() {
         scope.cancel()
@@ -94,9 +124,9 @@ class BattlefieldOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
             setViewTreeViewModelStoreOwner(this@BattlefieldOverlayService)
         }
         val layout = WindowManager.LayoutParams(
-            (370 * density).toInt(), WindowManager.LayoutParams.WRAP_CONTENT,
+            dp(48), dp(48),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START; x = 24; y = 180 }
         params = layout
@@ -115,6 +145,9 @@ class BattlefieldOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
                     onExpand = { collapsed = false; resize(false) },
                     onClose = ::stopSelf,
                     dragHandleModifier = drag,
+                    panelWidth = panelWidthDp.dp,
+                    panelHeight = panelHeightDp.dp,
+                    onSearchModeChange = ::setSearchFocus,
                 )
             }
         }
@@ -125,7 +158,7 @@ class BattlefieldOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
     private fun moveBy(dx: Int, dy: Int) {
         val layout = params ?: return
         val bounds = windowManager.currentWindowMetrics.bounds
-        val size = if (collapsed) OverlaySize(dp(72), dp(72)) else OverlaySize(dp(370), dp(600))
+        val size = if (collapsed) OverlaySize(dp(48), dp(48)) else OverlaySize((panelWidthDp * resources.displayMetrics.density).toInt(), (panelHeightDp * resources.displayMetrics.density).toInt())
         val position = clampOverlayPosition(layout.x + dx, layout.y + dy, size, OverlaySize(bounds.width(), bounds.height()))
         layout.x = position.x; layout.y = position.y
         overlayView?.let { windowManager.updateViewLayout(it, layout) }
@@ -133,12 +166,24 @@ class BattlefieldOverlayService : Service(), LifecycleOwner, SavedStateRegistryO
 
     private fun resize(toCollapsed: Boolean) {
         val layout = params ?: return
-        layout.width = if (toCollapsed) dp(72) else dp(370)
-        layout.height = if (toCollapsed) dp(72) else WindowManager.LayoutParams.WRAP_CONTENT
+        if (toCollapsed) setSearchFocus(false)
+        layout.width = if (toCollapsed) dp(48) else (panelWidthDp * resources.displayMetrics.density).toInt()
+        layout.height = if (toCollapsed) dp(48) else WindowManager.LayoutParams.WRAP_CONTENT
         moveBy(0, 0)
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun setSearchFocus(editing: Boolean) {
+        val layout = params ?: return
+        layout.flags = if (editing) layout.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            else layout.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        layout.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        overlayView?.let {
+            if (!editing) getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0)
+            windowManager.updateViewLayout(it, layout)
+        }
+    }
 
     private fun startForegroundCompat() {
         val channelId = "battlefield_overlay"

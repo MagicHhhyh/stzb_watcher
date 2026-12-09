@@ -12,6 +12,12 @@ object OverlayServiceState {
 data class OverlayPosition(val x: Int, val y: Int)
 data class OverlaySize(val width: Int, val height: Int)
 
+data class OverlayPanelSize(val widthDp: Float, val heightDp: Float)
+fun compactOverlayPanel(screenWidthDp: Float, screenHeightDp: Float) = OverlayPanelSize(
+    (screenWidthDp - 16).coerceAtLeast(1f).coerceAtMost(292f),
+    (screenHeightDp - 32).coerceAtLeast(1f).coerceAtMost(340f),
+)
+
 fun clampOverlayPosition(x: Int, y: Int, window: OverlaySize, screen: OverlaySize) = OverlayPosition(
     x.coerceIn(0, (screen.width - window.width).coerceAtLeast(0)),
     y.coerceIn(0, (screen.height - window.height).coerceAtLeast(0)),

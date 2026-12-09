@@ -61,6 +61,7 @@ fun LegacyToolsScreen(
     openAttendance: () -> Unit,
     openScores: () -> Unit,
     openResearch: () -> Unit,
+    openCompanion: () -> Unit = {},
     onLogout: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -109,6 +110,7 @@ fun LegacyToolsScreen(
         }
         item {
             ToolSection("抓包与经典") {
+                ToolActionCard(Icons.Outlined.NetworkCheck, "PC / 手机互联", openCompanion)
                 ToolActionCard(Icons.Outlined.NetworkCheck, "抓包启动台", openCaptureConsole)
                 ToolActionCard(Icons.Outlined.Dashboard, "经典数据页面", openLegacyDashboard)
             }

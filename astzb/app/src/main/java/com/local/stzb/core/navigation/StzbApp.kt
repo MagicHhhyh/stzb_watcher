@@ -55,6 +55,10 @@ import com.local.stzb.core.ui.MacGlassBackground
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
+import com.local.stzb.StzbApplication
+import com.local.stzb.feature.companion.CompanionScreen
+import com.local.stzb.feature.companion.CompanionViewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -154,6 +158,12 @@ fun StzbApp(
     val scoreState by scoreViewModel.state.collectAsStateWithLifecycle()
     val overlayRunning by OverlayServiceState.running.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val companionModel: CompanionViewModel = viewModel { CompanionViewModel(context.applicationContext as StzbApplication) }
+    val companionState by companionModel.state.collectAsStateWithLifecycle()
+    LifecycleStartEffect(Unit) {
+        companionModel.active(true)
+        onStopOrDispose { companionModel.active(false) }
+    }
     val captureMessages = remember { SnackbarHostState() }
     LaunchedEffect(captureState.message) {
         captureState.message?.takeIf { it.isNotBlank() }?.let { captureMessages.showSnackbar(it) }
@@ -254,6 +264,7 @@ fun StzbApp(
                 }
                 composable(AppDestination.TOOLS.route) {
                     LegacyToolsScreen(
+                        openCompanion = { navController.navigate("companion") },
                         openCaptureConsole = { navController.navigate("capture-console") },
                         openLegacyDashboard = { openLegacyDashboard("ranking") },
                         openMap = { navController.navigate("map") },
@@ -274,6 +285,11 @@ fun StzbApp(
                             }
                         },
                     )
+                }
+                composable("companion") {
+                    CompanionScreen(companionState, companionModel,
+                        (context.applicationContext as StzbApplication).profileSnapshot().current?.displayName.orEmpty(),
+                        onBack = { navController.popBackStack() })
                 }
                 composable("teams") { TeamsScreen(teamsState, teamsViewModel::onIntent, onBack = { navController.popBackStack() }) }
                 composable("team-report") { TeamReportScreen(teamReportState, teamReportViewModel, onBack = { navController.popBackStack() }) }

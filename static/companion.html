@@ -1,0 +1,8 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PC / 手机互联</title>
+<style>:root{color-scheme:dark;font:16px/1.7 system-ui;background:#0b1420;color:#deebf7}main{max-width:760px;margin:60px auto;padding:24px}a{color:#67d9ee}section{background:#152337;border:1px solid #334960;padding:24px;border-radius:12px;margin-top:24px}button,input{font:inherit;padding:10px;border-radius:6px}button{background:#64d2ed;border:0;color:#102536;cursor:pointer}input{display:block;width:95%;margin:12px 0;background:#0b1420;color:inherit;border:1px solid #55718e}#code{font-size:48px;letter-spacing:12px;color:#72e0ff}#status{white-space:pre-wrap}small{color:#a9bed0}</style></head>
+<body><main><a href="/">← 返回指挥台</a><h1>PC / 手机互联</h1><p>电脑和手机连接同一局域网。手机首次配对后，可双向同步完整战报，补充另一端采集到的武将和战法信息。</p>
+<section><h2>连接手机</h2><p>先在指挥台选好要共享的数据库。生成的配对码只允许一台手机使用，有效期 5 分钟。</p>
+<details><summary>服务配置了 API Token 时填写</summary><input id="token" type="password" autocomplete="off" aria-label="STZB API Token"></details>
+<button id="pair">生成配对码</button><div id="code" aria-live="polite"></div><p id="status" role="status"></p><small>请在电脑本机浏览器打开本页。不要把配对码分享给其他人。</small></section>
+<section><h2>手机操作</h2><ol><li>打开助手“工具 → PC / 手机互联”。</li><li>填写下方显示的电脑局域网地址和配对码。</li><li>核对 PC 数据库和手机本地档案，点击配对，然后“立即同步”。</li></ol>
+<p>配对固定绑定当时的 PC 数据库；切换 PC 数据库不会悄悄改变已配对手机的目标。不同区服请分别使用档案并重新配对。</p><p>同步的是完整战报，不同步实时地图、采集权限、日志或账号密码。电脑服务需保持运行；网络不可达时保留同步进度，下次继续。</p></section></main><script src="/static/companion.js"></script></body></html>
