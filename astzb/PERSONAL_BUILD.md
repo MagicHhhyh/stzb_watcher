@@ -4,7 +4,7 @@
 
 - 应用名称：率土助手个人版。
 - 包名：`com.local.stzb.random.personal`，与原版并存，不覆盖原版数据。
-- 当前版本：`1.0.3-personal`，使用本地 debug 签名安装；新增 [自动抓包恢复](AUTO_CAPTURE.md)。
+- 当前版本：`1.0.4-personal`，使用本地 debug 签名安装；包含 [自动抓包恢复](AUTO_CAPTURE.md) 和 [完整战报 PC 口径对齐](PC_BATTLE_PARITY.md)。
 - 直接初始化本机功能，不创建认证 ViewModel，不访问远程登录或会话校验接口。
 - 兼容页、VPN 和悬浮窗的认证入口允许个人版本进入，但 Android VPN/通知/悬浮窗权限仍由系统正常申请。
 - 个人版隐藏“退出登录”；“账号与区服”仍是本地游戏档案管理，与网站登录无关。

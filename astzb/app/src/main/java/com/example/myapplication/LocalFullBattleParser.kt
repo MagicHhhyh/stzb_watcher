@@ -7,23 +7,18 @@ object LocalFullBattleParser {
 
     fun tryParse(packet: LocalStzbPacket) {
         if (packet.msgId != "10" && packet.msgId != "92") return
-        val battles = when (packet.msgId) {
-            "10" -> parseBattle10(packet)
-            "92" -> parseBattle92(packet)
-            else -> emptyList()
-        }
-        val playerBattles = battles.filter { it.isPlayerBattle() }
-        val filtered = battles.size - playerBattles.size
-        if (playerBattles.isNotEmpty()) {
-            LocalStzbRepository.saveFullBattles(playerBattles)
-            PacketLogStore.add("${packet.msgId} 玩家战报入库：${playerBattles.size} 条${if (filtered > 0) "，过滤NPC=$filtered" else ""}")
-        } else if (filtered > 0) {
-            PacketLogStore.add("${packet.msgId} 完整战报全部为NPC，已过滤：$filtered 条")
+        val battles = parse(packet)
+        if (battles.isNotEmpty()) {
+            LocalStzbRepository.saveFullBattles(battles)
+            PacketLogStore.add("${packet.msgId} 完整战报入库：${battles.size} 条（含NPC，按战报ID合并）")
         }
     }
 
-    private fun LocalFullBattle.isPlayerBattle(): Boolean {
-        return isNpc == 0 && result != 6 && !localResultText(result).contains("NPC", ignoreCase = true)
+    // 与 PC parse_battle_0a / parse_battle_5c 共用协议样例验证，解析不访问数据库。
+    fun parse(packet: LocalStzbPacket): List<LocalFullBattle> = when (packet.msgId) {
+        "10" -> parseBattle10(packet)
+        "92" -> parseBattle92(packet)
+        else -> emptyList()
     }
 
     private fun parseBattle10(packet: LocalStzbPacket): List<LocalFullBattle> {
@@ -66,21 +61,21 @@ object LocalFullBattleParser {
             fightType = optInt("fight_type", 0),
             wid = optInt("wid", 0),
             widName = optString("wid_name", ""),
-            widCode = optString("wid_code", ""),
+            widCode = "",
             attackerName = optString("attack_name", ""),
             attackerUid = optString("attack_role_id", ""),
             attackerUnion = optString("attack_union_name", ""),
             attackerUnionId = optInt("attack_unionid", 0),
-            attackerPower = optInt("attacker_force", optInt("atk_power", 0)),
-            attackerGongxun = optInt("attacker_gongxun", optInt("atk_gongxun", 0)),
+            attackerPower = 0,
+            attackerGongxun = 0,
             attackerHp = optInt("attack_hp", 0),
             defenderName = optString("defend_name", ""),
             defenderUid = optString("defend_role_id", ""),
             defenderUnion = optString("defend_union_name", ""),
             defenderUnionId = optInt("defend_unionid", 0),
             defenderLevel = optInt("defend_base_level", 0),
-            defenderPower = optInt("defender_force", optInt("def_power", 0)),
-            defenderGongxun = optInt("defender_gongxun", optInt("def_gongxun", 0)),
+            defenderPower = 0,
+            defenderGongxun = 0,
             defenderHp = optInt("defend_hp", 0),
             weather = optInt("weather", 0),
             inNight = optInt("in_night_mode", optInt("in_night", 0)),
@@ -140,7 +135,7 @@ object LocalFullBattleParser {
                     damageTaken = parts.getOrNull(4)?.toIntOrNull() ?: 0,
                     star = starByPos[index] ?: 0,
                 )
-            }
+            }.mapIndexed { index, hero -> hero.copy(pos = index, star = starByPos[index] ?: 0) }
     }
 
     private fun parseStars(advance: String): Map<Int, Int> {
@@ -149,7 +144,8 @@ object LocalFullBattleParser {
         return buildMap {
             for (pos in 0 until 3) {
                 val seg = segs.getOrNull(pos + 1) ?: continue
-                val star = seg.split(',').firstOrNull()?.toIntOrNull() ?: 0
+                // PC 当前将该字段作为进阶标志（0/1），不是实际红星数量。
+                val star = if (seg.split(',').firstOrNull() == "1") 1 else 0
                 put(pos, star)
             }
         }
@@ -162,6 +158,7 @@ object LocalFullBattleParser {
 
     private fun extractTeamId(idu: String): Int {
         if (idu.isBlank()) return 0
-        return Regex("""\d+""").findAll(idu).lastOrNull()?.value?.toIntOrNull() ?: 0
+        val first = idu.trim().substringBefore(',').trim()
+        return if (first.matches(Regex("[0-9]+"))) first.toIntOrNull() ?: 0 else 0
     }
 }

@@ -1438,8 +1438,9 @@ object LocalStzbRepository {
         val now = System.currentTimeMillis()
         database.beginTransaction()
         try {
-            battles.forEach { battle ->
-                if (!battle.isPlayerBattle()) return@forEach
+            battles.forEach { incoming ->
+                val existing = loadFullBattle(incoming.battleId)
+                val battle = BattleReportMerge.merge(existing, incoming)
                 database.insertWithOnConflict(
                     "battles_v2",
                     null,
@@ -1536,6 +1537,8 @@ object LocalStzbRepository {
                     )
                 }
 
+                // PC 对重复战报只补全，不再次累计考勤、武勋或势力流水。
+                if (existing != null) return@forEach
                 if (battle.attackerGongxun > 0) {
                     database.insert(
                         "wuxun_log",
@@ -1637,7 +1640,7 @@ object LocalStzbRepository {
     }
 
     fun loadFullBattles(filter: LocalBattleFilter): List<LocalFullBattle> {
-        val where = mutableListOf(PLAYER_BATTLE_WHERE)
+        val where = mutableListOf<String>()
         val args = mutableListOf<String>()
         if (filter.player.isNotBlank()) {
             where += "(atk_name LIKE ? OR def_name LIKE ?)"
@@ -1712,7 +1715,7 @@ object LocalStzbRepository {
                    defend_all_sub_hero_info,attack_support_user_info,defend_support_user_info,
                    source_msg_id,raw_json
             FROM battles_v2
-            WHERE battle_id=? AND $PLAYER_BATTLE_WHERE
+            WHERE battle_id=?
             """.trimIndent(),
             arrayOf(battleId.toString()),
         ).useCursor { c ->
@@ -3764,10 +3767,6 @@ object LocalStzbRepository {
         return rawQuery("SELECT COUNT(1) FROM $table", emptyArray()).useCursor { c ->
             if (c.moveToFirst()) c.getInt(0) else 0
         }
-    }
-
-    private fun LocalFullBattle.isPlayerBattle(): Boolean {
-        return isNpc == 0 && result != 6 && !localResultText(result).contains("NPC", ignoreCase = true)
     }
 
     private fun teamReportPeriodBounds(period: String): Pair<Long, Long> {
