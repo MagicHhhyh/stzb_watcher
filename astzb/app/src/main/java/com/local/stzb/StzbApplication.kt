@@ -35,8 +35,15 @@ import com.local.stzb.profile.ProfileManager
 import com.local.stzb.profile.ProfileSnapshot
 import com.example.myapplication.LocalSocksCaptureServer
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class StzbApplication : Application() {
+    private val personalInitializer = PersonalStartupInitializer(::initializeLocalData)
+
+    suspend fun initializePersonalData() = withContext(Dispatchers.IO) {
+        personalInitializer.ensureInitialized()
+    }
     val profileManager by lazy {
         ProfileManager(AndroidProfileStorage(this)) {
             Preferences(this).enable || LocalSocksCaptureServer.isRunning()
@@ -86,6 +93,11 @@ class StzbApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (BuildConfig.PERSONAL_USE) return
+        initializeLocalData()
+    }
+
+    private fun initializeLocalData() {
         val profile = profileManager.ensureDefault().current ?: error("默认档案创建失败")
         LocalStzbCaptureWriter.init(this)
         LocalStzbCaptureWriter.selectProfile(profile.profileId)

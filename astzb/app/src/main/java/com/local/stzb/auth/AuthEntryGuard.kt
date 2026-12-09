@@ -5,6 +5,7 @@ import android.app.Service
 import android.content.Intent
 import com.local.stzb.StzbAppActivity
 import com.local.stzb.StzbApplication
+import com.example.myapplication.BuildConfig
 
 object AuthEntryGuard {
     @JvmStatic
@@ -31,5 +32,5 @@ object AuthEntryGuard {
     }
 
     private fun isGranted(application: StzbApplication): Boolean =
-        AuthEntryPolicy.canEnter(application.authAccessGuard.isGranted)
+        AuthEntryPolicy.canEnter(application.authAccessGuard.isGranted, BuildConfig.PERSONAL_USE)
 }

@@ -13,6 +13,8 @@ val androidSdkRoot = System.getenv("ANDROID_SDK_ROOT")
     ?: File(System.getProperty("user.home"), "Library/Android/sdk").absolutePath
 val ndkDir = File(androidSdkRoot, "ndk/$ndkVersionName")
 val hasUsableNdk = File(ndkDir, "source.properties").exists()
+val nativeJniRoot = providers.gradleProperty("stzbNativeJniRoot").orNull?.let { File(it) }
+    ?: file("../third_party/sockstun/app/src/main/jni")
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) {
@@ -41,6 +43,7 @@ android {
         targetSdk = 35
         versionCode = 10004
         versionName = "1.0.2"
+        buildConfigField("boolean", "PERSONAL_USE", "false")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -53,7 +56,7 @@ android {
                 ndkBuild {
                     arguments += listOf(
                         "APP_CFLAGS+=-DPKGNAME=hev/sockstun -ffile-prefix-map=${rootDir}=.",
-                        "APP_LDFLAGS+=-Wl,--build-id=none"
+                        "APP_LDFLAGS+=-Wl,--build-id=none,-z,max-page-size=16384"
                     )
                 }
             }
@@ -75,6 +78,14 @@ android {
     }
 
     buildTypes {
+        create("personal") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".personal"
+            versionNameSuffix = "-personal"
+            buildConfigField("boolean", "PERSONAL_USE", "true")
+            resValue("string", "app_name", "率土助手个人版")
+            matchingFallbacks += listOf("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -101,7 +112,7 @@ android {
     if (hasUsableNdk) {
         externalNativeBuild {
             ndkBuild {
-                path = file("../third_party/sockstun/app/src/main/jni/Android.mk")
+                path = File(nativeJniRoot, "Android.mk")
             }
         }
     }

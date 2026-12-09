@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import com.local.stzb.core.designsystem.AstzbColors
 import com.local.stzb.core.ui.GlassCard
 import com.local.stzb.core.ui.GlassToolbar
+import com.example.myapplication.BuildConfig
 
 @Composable
 fun LegacyToolsScreen(
@@ -115,7 +116,9 @@ fun LegacyToolsScreen(
         item {
             ToolSection("账号") {
                 ToolActionCard(Icons.Outlined.AccountCircle, "账号与区服", openProfiles)
-                ToolActionCard(Icons.AutoMirrored.Outlined.Logout, "退出登录", onLogout)
+                if (!BuildConfig.PERSONAL_USE) {
+                    ToolActionCard(Icons.AutoMirrored.Outlined.Logout, "退出登录", onLogout)
+                }
             }
         }
     }

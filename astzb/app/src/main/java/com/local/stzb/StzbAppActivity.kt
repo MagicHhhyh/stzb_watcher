@@ -2,6 +2,18 @@ package com.local.stzb
 
 import android.content.Intent
 import android.os.Bundle
+import com.example.myapplication.BuildConfig
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -33,6 +45,10 @@ class StzbAppActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (BuildConfig.PERSONAL_USE) {
+            setContent { AstzbTheme { PersonalStartup() } }
+            return
+        }
         setContent {
             val uiState by authViewModel.uiState.collectAsStateWithLifecycle()
             LaunchedEffect(Unit) {
@@ -40,24 +56,7 @@ class StzbAppActivity : ComponentActivity() {
             }
             AstzbTheme {
                 if (uiState.state is AuthGateState.Ready) {
-                    val app = application as StzbApplication
-                    StzbApp(
-                        repository = app.battlefieldRepository,
-                        teamsRepository = app.teamsRepository,
-                        battleRepository = app.battleRepository,
-                        allianceRepository = app.allianceRepository,
-                        intelRepository = app.intelRepository,
-                        rankingRepository = app.rankingRepository,
-                        captureController = app.captureConsoleController,
-                        openLegacyDashboard = ::openLegacyDashboard,
-                        openCaptureConsole = ::openCaptureConsole,
-                        profileSnapshot = app.profileSnapshot(),
-                        onRegisterProfile = app::registerLocalProfile,
-                        onSwitchProfile = { profileId ->
-                            app.switchLocalProfile(profileId).onSuccess { recreate() }
-                        },
-                        onLogout = ::logout,
-                    )
+                    MainContent()
                 } else {
                     AuthGateScreen(
                         uiState = uiState,
@@ -70,6 +69,68 @@ class StzbAppActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    @Composable
+    private fun PersonalStartup() {
+        var ready by remember { mutableStateOf(false) }
+        var failure by remember { mutableStateOf<String?>(null) }
+        var attempt by remember { mutableStateOf(0) }
+        LaunchedEffect(attempt) {
+            failure = null
+            try {
+                (application as StzbApplication).initializePersonalData()
+                ready = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e("StzbStartup", "个人版本地初始化失败", error)
+                failure = "${error.javaClass.simpleName}: ${error.message ?: "未知错误"}"
+            }
+        }
+        if (ready) {
+            MainContent()
+        } else {
+            Surface(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("率土助手个人版", style = MaterialTheme.typography.headlineSmall)
+                    Spacer(Modifier.height(16.dp))
+                    val message = failure
+                    if (message == null) {
+                        CircularProgressIndicator()
+                        Text("正在初始化本机数据…")
+                    } else {
+                        Text("启动失败，请保留下面的诊断信息")
+                        Text(message)
+                        Button(onClick = { attempt += 1 }) { Text("重试") }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun MainContent() {
+        val app = application as StzbApplication
+        StzbApp(
+            repository = app.battlefieldRepository,
+            teamsRepository = app.teamsRepository,
+            battleRepository = app.battleRepository,
+            allianceRepository = app.allianceRepository,
+            intelRepository = app.intelRepository,
+            rankingRepository = app.rankingRepository,
+            captureController = app.captureConsoleController,
+            openLegacyDashboard = ::openLegacyDashboard,
+            openCaptureConsole = ::openCaptureConsole,
+            profileSnapshot = app.profileSnapshot(),
+            onRegisterProfile = app::registerLocalProfile,
+            onSwitchProfile = { profileId ->
+                app.switchLocalProfile(profileId).onSuccess { recreate() }
+            },
+            onLogout = if (BuildConfig.PERSONAL_USE) ({}) else ::logout,
+        )
     }
 
     private fun openLegacyDashboard(module: String) {

@@ -800,7 +800,13 @@ object LocalStzbRepository {
     fun init(context: Context, databaseName: String = LocalStzbDatabase.DEFAULT_DATABASE_NAME) {
         if (dbHelper == null) {
             dbHelper = LocalStzbDatabase(context.applicationContext, databaseName)
-            backfillBattleSkills(db())
+            try {
+                backfillBattleSkills(db())
+            } catch (error: Exception) {
+                dbHelper?.close()
+                dbHelper = null
+                throw error
+            }
         }
     }
 

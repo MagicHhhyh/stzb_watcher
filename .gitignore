@@ -19,6 +19,8 @@ local.properties
 /.claude/
 /.idea/
 /.vscode/
+/.local-android-tools/
+/artifacts/
 /.superpowers/brainstorm/
 
 # 运行时账号档案（包含本机路径、区服和角色信息）
