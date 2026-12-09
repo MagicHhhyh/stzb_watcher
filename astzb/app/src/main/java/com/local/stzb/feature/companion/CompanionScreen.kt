@@ -7,6 +7,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -21,7 +23,10 @@ fun CompanionScreen(state: CompanionUiState, model: CompanionViewModel, localPro
         val session = state.session
         if (session == null) {
             Text("先在电脑打开 http://127.0.0.1:8080/companion，选好数据库并生成配对码。")
-            OutlinedTextField(state.address, model::address, label = { Text("电脑局域网地址") }, placeholder = { Text("http://192.168.1.10:8080") }, singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(state.address, model::address, label = { Text("电脑 IP 或地址") }, placeholder = { Text("192.168.1.10") },
+                supportingText = { Text("只填 IP 即可，自动使用 http 和 8080 端口；也可粘贴完整地址") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(state.code, model::code, label = { Text("6位配对码") }, singleLine = true, enabled = !state.busy, modifier = Modifier.fillMaxWidth())
             Text("请确认手机档案和 PC 数据库属于同一区服。配对后不会自动跟随 PC 切库。", color = MaterialTheme.colorScheme.error)
             Button(onClick = model::pair, enabled = !state.busy && state.code.length == 6 && state.address.isNotBlank()) { Text("确认区服并配对") }

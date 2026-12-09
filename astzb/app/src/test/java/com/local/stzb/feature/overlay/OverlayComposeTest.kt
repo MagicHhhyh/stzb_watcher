@@ -35,6 +35,12 @@ class OverlayComposeTest {
             } }
             compose.onNodeWithContentDescription("搜索与同盟筛选").performClick()
             assertTrue(editing)
+            compose.onNodeWithText("部队状态：全部 ▾").performClick()
+            compose.onNodeWithText("仅驻守").performClick()
+            compose.onNodeWithTag("overlay-team-1").assertIsDisplayed()
+            compose.onNodeWithTag("overlay-team-2").assertDoesNotExist()
+            compose.onNodeWithText("部队状态：驻守 ▾").performClick()
+            compose.onNodeWithText("全部状态").performClick()
             compose.onAllNodes(hasSetTextAction())[0].performTextInput("玩家甲")
             compose.onAllNodes(hasSetTextAction())[1].performTextInput("刘备")
             compose.onAllNodesWithText("盟甲", useUnmergedTree = true).onFirst().performClick()

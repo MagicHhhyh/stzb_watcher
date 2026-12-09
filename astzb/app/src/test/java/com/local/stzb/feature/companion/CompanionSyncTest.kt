@@ -86,12 +86,22 @@ class CompanionSyncTest {
 
     @Test fun pairingValidatesCodeAndKeepsLocalDatabaseBinding() = runBlocking {
         respond(JSONObject().put("token", "new-token").put("deviceId", "new-device").put("database", "pc.db").put("protocolVersion", 1))
-        val result = client.pair(server.url("/").toString(), "001234", "phone", "role-a", "local-a.db")
+        val result = client.pair("127.0.0.1:${server.port}", "001234", "phone", "role-a", "local-a.db")
         assertEquals("role-a", result.localProfileId)
         assertEquals("local-a.db", result.localDatabase)
         assertEquals("001234", JSONObject(server.takeRequest().body.readUtf8()).getString("code"))
         assertTrue(runCatching { client.pair(server.url("/").toString(), "123", "phone", "a", "a.db") }.isFailure)
         assertTrue(runCatching { companionAddress("http://user:password@localhost:8080/") }.isFailure)
         assertTrue(runCatching { companionAddress("http://localhost:8080/other?token=x") }.isFailure)
+    }
+
+    @Test fun shortComputerAddressDefaultsToPcPortAndPreservesExplicitUrls() {
+        assertEquals("http://192.168.1.10:8080/", companionAddress(" 192.168.1.10 ").toString())
+        assertEquals("http://192.168.1.10:9000/", companionAddress("192.168.1.10:9000").toString())
+        assertEquals("http://192.168.1.10/", companionAddress("192.168.1.10:80").toString())
+        assertEquals("https://example.com/", companionAddress("https://example.com").toString())
+        assertEquals("http://localhost/", companionAddress("http://localhost").toString())
+        assertTrue(runCatching { companionAddress("") }.isFailure)
+        assertTrue(runCatching { companionAddress("192.168.1.10/path") }.isFailure)
     }
 }

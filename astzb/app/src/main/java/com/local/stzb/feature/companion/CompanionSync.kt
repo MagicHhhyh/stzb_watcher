@@ -29,9 +29,15 @@ interface CompanionLocalStore {
 }
 
 fun companionAddress(value: String): HttpUrl {
-    val url = value.trim().toHttpUrl()
+    val input = value.trim()
+    val explicitScheme = input.contains("://")
+    val parsed = runCatching { (if (explicitScheme) input else "http://$input").toHttpUrl() }
+        .getOrElse { throw IllegalArgumentException("请输入电脑 IP，例如 192.168.1.10；端口默认 8080") }
+    val url = if (!explicitScheme && !Regex(":\\d+/?$").containsMatchIn(input)) {
+        parsed.newBuilder().port(8080).build()
+    } else parsed
     require(url.scheme in setOf("http", "https") && url.username.isBlank() && url.password.isBlank()
-        && url.query == null && url.fragment == null && url.encodedPath == "/") { "请输入电脑地址，例如 http://192.168.1.10:8080" }
+        && url.query == null && url.fragment == null && url.encodedPath == "/") { "请输入电脑 IP，例如 192.168.1.10；也支持 IP:端口或完整网址" }
     return url
 }
 

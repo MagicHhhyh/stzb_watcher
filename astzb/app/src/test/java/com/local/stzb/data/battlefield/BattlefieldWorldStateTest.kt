@@ -12,6 +12,26 @@ import org.json.JSONObject
 class BattlefieldWorldStateTest {
     @After fun clear() = LocalBattleMonitorStore.clear()
 
+    @Test fun arrivalUsesRealMarchAndRefreshesWhenOnlyMarchChanges() {
+        val armyWithMarch = JSONObject("{${army(1)}}").apply { getJSONArray("1").put(28, 9001) }.toString().removeSurrounding("{", "}")
+        LocalBattleMonitorStore.update(parse(packet(armyWithMarch, marker = 10,
+            realMarch = "{\"9001\":[10001,10002,1700000000,10003,1700000010,5,90,1,1,1,1,80,0,0]}")), "5026")
+        assertEquals(1_700_000_100L, LocalBattleMonitorStore.latest()!!.moves.single().arriveTime)
+
+        // 部队本体未更新；新的实时行军数据比旧到达时间更早。
+        LocalBattleMonitorStore.update(parse(packet("", marker = 11,
+            realMarch = "{\"9001\":[10001,10002,1700000000,10003,1700000010,5,30,1,1,1,1,80,0,0]}")), "5028")
+        assertEquals(1_700_000_040L, LocalBattleMonitorStore.latest()!!.moves.single().arriveTime)
+        assertEquals(1_700_000_040L, BattlefieldEventMapper.fromMove(LocalBattleMonitorStore.latest()!!.moves.single()).teamContext!!.arrivalAt)
+
+        // 无关增量不能丢失已合并的行军时间。
+        LocalBattleMonitorStore.update(parse(packet("", marker = 12)), "5028")
+        assertEquals(1_700_000_040L, LocalBattleMonitorStore.latest()!!.moves.single().arriveTime)
+        // 新完整基线不含该行军记录时，恢复使用新基线的部队时间。
+        LocalBattleMonitorStore.update(parse(packet(armyWithMarch, marker = 20)), "5026")
+        assertEquals(1_700_000_600L, LocalBattleMonitorStore.latest()!!.moves.single().arriveTime)
+    }
+
     @Test fun fullSnapshotPublishesOnlyAfterFinalFrame() {
         LocalBattleMonitorStore.update(parse(packet(army(1), marker = 0)), "5026")
         assertNull(LocalBattleMonitorStore.latest())

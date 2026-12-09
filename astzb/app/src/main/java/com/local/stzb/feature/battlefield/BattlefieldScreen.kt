@@ -16,7 +16,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.FilterChip
+import com.local.stzb.domain.battlefield.EventCategory
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -95,6 +100,8 @@ private fun BattlefieldContent(
     onToggleOverlay: () -> Unit,
 ) {
     val listState = rememberLazyListState()
+    var armyState by remember { mutableStateOf("") }
+    val visibleEvents = filterBattlefieldArmyState(snapshot.events, armyState)
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -105,6 +112,15 @@ private fun BattlefieldContent(
             item("header") { BattlefieldHeader(snapshot.capture, snapshot.paused, onIntent, overlayRunning, onToggleOverlay) }
             item("metrics") { BattlefieldMetricsGrid(snapshot.metrics) }
             item("filters") { EventCategoryFilters(snapshot.selectedCategories, onIntent) }
+            item("army-state") {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = armyState.isBlank(), onClick = { armyState = "" }, label = { Text("全部部队状态") })
+                    snapshot.events.filter { it.category == EventCategory.MARCH }.mapNotNull { it.teamContext?.stateText }
+                        .filter(String::isNotBlank).distinct().sorted().forEach { option ->
+                            FilterChip(selected = armyState == option, onClick = { armyState = if (armyState == option) "" else option }, label = { Text(option) })
+                        }
+                }
+            }
             if (snapshot.bufferedEventCount > 0) {
                 item("buffered") {
                     NewEventsButton(snapshot.bufferedEventCount, onClick = {
@@ -112,17 +128,18 @@ private fun BattlefieldContent(
                     })
                 }
             }
-            if (snapshot.events.isEmpty()) {
+            if (visibleEvents.isEmpty()) {
                 item {
                     Text(
-                        if (snapshot.capture.running) "尚未收到可显示的战场动态。请切回游戏打开或移动地图，等待完整地图数据；也请检查动态筛选是否隐藏了内容。"
+                        if (armyState.isNotBlank()) "没有匹配的部队，请切换部队状态或选择全部。"
+                        else if (snapshot.capture.running) "尚未收到可显示的战场动态。请切回游戏打开或移动地图，等待完整地图数据；也请检查动态筛选是否隐藏了内容。"
                         else "抓包尚未运行。请在抓包启动台选择游戏并授权，然后在游戏打开地图。",
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            items(snapshot.events, key = { it.id }) { event ->
+            items(visibleEvents, key = { it.id }) { event ->
                 BattlefieldEventCard(event, onClick = { onEventClick(event) })
             }
         }
@@ -136,3 +153,6 @@ private fun BattlefieldContent(
         }
     }
 }
+
+internal fun filterBattlefieldArmyState(events: List<BattlefieldEvent>, state: String): List<BattlefieldEvent> =
+    if (state.isBlank()) events else events.filter { it.category == EventCategory.MARCH && it.teamContext?.stateText == state }

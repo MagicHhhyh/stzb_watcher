@@ -938,7 +938,7 @@ object LocalStzbRepository {
                         put("battle_show", move.battleShow)
                         move.stateId?.let { put("state_id", it) }
                         put("marker", snapshot.marker)
-                        put("captured_at", now)
+                        put("captured_at", move.observedAt.takeIf { it > 0 } ?: now)
                     },
                     SQLiteDatabase.CONFLICT_REPLACE,
                 )
@@ -1877,7 +1877,7 @@ object LocalStzbRepository {
                 SELECT team_id,move_type,subject_id,owner_uid,owner_name,owner_union,
                        from_wid,to_wid,current_wid,from_xy,to_xy,current_xy,
                        start_time,arrive_time,speed,target_type,reside_wid,stay_wid,
-                       army_hero_type,morale,buff_ids,battle_show,state_id
+                       army_hero_type,morale,buff_ids,battle_show,state_id,captured_at
                 FROM battle_monitor_moves
                 ORDER BY captured_at DESC, arrive_time DESC, team_id DESC
                 """.trimIndent(),
@@ -1904,6 +1904,7 @@ object LocalStzbRepository {
                             currentXy = c.string("current_xy"),
                             startTime = c.long("start_time"),
                             arriveTime = c.long("arrive_time"),
+                            observedAt = c.long("captured_at"),
                             speed = c.int("speed"),
                             targetType = c.int("target_type"),
                             resideWid = c.int("reside_wid"),

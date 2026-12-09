@@ -84,6 +84,12 @@ class BattlefieldEventMapperTest {
         assertEquals("10,20", event.teamPresentation!!.destinationText)
         assertEquals(1_700_000_600L, event.teamPresentation!!.arrivalAt)
         assertEquals(60.0, event.teamPresentation!!.winRate)
+        assertEquals(null, BattlefieldEventMapper.fromMove(move.copy(arriveTime = 0), insight).teamContext!!.arrivalAt)
+        assertEquals("到达时间未知", BattlefieldEventMapper.fromMove(move.copy(arriveTime = 0), insight).teamPresentation!!.arrivalText)
+        assertEquals(null, BattlefieldEventMapper.fromMove(move.copy(moveType = 5), insight).teamPresentation!!.arrivalAt)
+        assertEquals("驻守", BattlefieldEventMapper.fromMove(move.copy(moveType = 5), insight).teamContext!!.stateText)
+        assertEquals("驻守前往", BattlefieldEventMapper.fromMove(move.copy(moveType = 2), insight).teamContext!!.stateText)
+        assertEquals(1_700_000_010L, BattlefieldEventMapper.fromMove(move.copy(observedAt = 1_700_000_010_000L), insight).occurredAt)
         assertEquals(listOf(5, 5, 5), event.teamPresentation!!.heroes.map { it.advance })
 
         assertEquals(null, BattlefieldEventMapper.fromMove(move).teamPresentation)

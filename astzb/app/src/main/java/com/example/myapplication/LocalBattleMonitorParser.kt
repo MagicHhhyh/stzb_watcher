@@ -325,7 +325,13 @@ data class LocalRealMarch(
     val morale: Int,
     val moraleStayLastCalcTime: Long,
     val moraleHungryLastCalcTime: Long,
-)
+) {
+    // 与 PC WorldRealMarch.end_time 一致；nextSpendTime 是时长，不是时间戳。
+    val arrivalTime: Long get() = if (nextBeginTime > 0 && nextSpendTime >= 0) {
+        val begin = if (nextBeginTime >= 100_000_000_000L) nextBeginTime / 1000 else nextBeginTime
+        begin + nextSpendTime
+    } else 0
+}
 
 data class LocalTeamMove(
     val teamId: Int,
@@ -363,6 +369,7 @@ data class LocalTeamMove(
     val obstacleWid: Int = 0,
     val battleShow: String = "",
     val stateId: Int? = null,
+    val observedAt: Long = 0,
 )
 
 data class LocalSubject(
@@ -385,6 +392,7 @@ object LocalBattleMonitorStore {
     private var latest: LocalBattleMonitorSnapshot? = null
     private val history = ArrayDeque<LocalBattleMonitorSnapshot>()
     private val currentMoves = linkedMapOf<Int, LocalTeamMove>()
+    private val currentRealMarches = linkedMapOf<Int, LocalRealMarch>()
     private val currentSubjects = linkedMapOf<Int, LocalSubject>()
     private val pendingFullMoves = linkedMapOf<Int, LocalTeamMove>()
     private val pendingFullSubjects = linkedMapOf<Int, LocalSubject>()
@@ -422,7 +430,7 @@ object LocalBattleMonitorStore {
                 assemblingFullSnapshot = true
             }
             snapshot.subjects.forEach { pendingFullSubjects[it.id] = it }
-            snapshot.moves.forEach { pendingFullMoves[it.teamId] = it }
+            snapshot.moves.forEach { pendingFullMoves[it.teamId] = it.copy(observedAt = snapshot.capturedAt) }
             snapshot.entities.forEach { pendingFullEntities[it.category to it.entityId] = it }
             snapshot.mapStates.forEach { pendingFullMapStates[it.wid] = it }
             snapshot.realMarches.forEach { pendingFullRealMarches[it.id] = it }
@@ -439,6 +447,8 @@ object LocalBattleMonitorStore {
             currentSubjects.clear()
             currentSubjects.putAll(pendingFullSubjects)
             currentMoves.clear()
+            currentRealMarches.clear()
+            currentRealMarches.putAll(pendingFullRealMarches)
             pendingFullMoves.forEach { (id, move) -> currentMoves[id] = move.withSubject(currentSubjects) }
             pendingFullSubjects.clear()
             pendingFullMoves.clear()
@@ -449,6 +459,11 @@ object LocalBattleMonitorStore {
             fullSnapshotMarker = snapshot.marker
         } else {
             if (fullSnapshotMarker < 0 || (snapshot.marker != SPECIAL_ORDER_ID && snapshot.marker <= fullSnapshotMarker)) return false
+            snapshot.realMarches.forEach { currentRealMarches[it.id] = it }
+            val changedMarches = snapshot.realMarches.map { it.id }.toSet()
+            currentMoves.replaceAll { _, move ->
+                if (move.realMarchId in changedMarches) move.copy(observedAt = snapshot.capturedAt) else move
+            }
             snapshot.subjects.forEach { currentSubjects[it.id] = it }
             snapshot.entities.forEach { currentEntities[it.category to it.entityId] = it }
             snapshot.directDeletedEntityIds.forEach { (category, ids) ->
@@ -474,7 +489,7 @@ object LocalBattleMonitorStore {
             }
         }
         snapshot.moves.forEach { move ->
-            currentMoves[move.teamId] = move.withSubject(currentSubjects)
+            currentMoves[move.teamId] = move.copy(observedAt = snapshot.capturedAt).withSubject(currentSubjects)
         }
         val published = if (sourceMessageId == "5026") snapshot.copy(
             mapStates = pendingFullMapStates.values.toList(),
@@ -486,7 +501,10 @@ object LocalBattleMonitorStore {
             slotPayloads = pendingFullSlots.toMap(),
         ) else snapshot
         latest = published.copy(
-            moves = currentMoves.values.toList(),
+            moves = currentMoves.values.map { move ->
+                val march = currentRealMarches[move.realMarchId]
+                if (march != null && march.arrivalTime > 0) move.copy(arriveTime = march.arrivalTime) else move
+            },
             teamIds = currentMoves.keys.toList(),
             subjects = currentSubjects.values.toList(),
             entities = currentEntities.values.toList(),
@@ -514,6 +532,7 @@ object LocalBattleMonitorStore {
     fun clear() {
         latest = null
         currentMoves.clear()
+        currentRealMarches.clear()
         currentSubjects.clear()
         pendingFullMoves.clear()
         pendingFullSubjects.clear()

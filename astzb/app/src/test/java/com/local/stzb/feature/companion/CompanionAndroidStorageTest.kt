@@ -51,9 +51,22 @@ class CompanionAndroidStorageTest {
             val state = OverlayTeamStore().accept(BattlefieldSnapshot(CaptureStatus(true, "", 1), BattlefieldMetrics(1, 0, 0, 0), listOf(event)))
             assertTrue(state.teams.single().heroes.first().skills.any { it.contains("衣带密诏") })
             assertEquals(1, filterOverlayTeams(state.teams, OverlayFilters(player = "测试甲", hero = "张辽", union = "测试同盟")).size)
+            // 行军到达时间在内存与落库恢复后保持一致，不再恢复为旧部队时间。
+            army.put(28, 9001)
+            scene.put(18, 10)
+            scene.put(29, JSONObject().put("9001", JSONArray("[10001,10002,1700000000,10003,1700000010,5,30,1,1,1,1,80,0,0]")))
+            LocalBattleMonitorStore.clear()
+            LocalBattleMonitorStore.update(checkNotNull(LocalBattleMonitorParser.parse(scene.toString())), "5026")
+            val merged = checkNotNull(LocalBattleMonitorStore.latest())
+            assertEquals(1_700_000_040L, merged.moves.single().arriveTime)
+            LocalStzbRepository.saveBattleMonitor(merged, "5026")
+            val restored = LocalStzbRepository.loadMonitorMoves(0).single()
+            assertEquals(1_700_000_040L, restored.arriveTime)
+            assertTrue(restored.observedAt > 0)
             LocalStzbRepository.switchDatabase(context, "other.db")
             assertTrue(runCatching { LocalStzbRepository.companionChanges(0, expectedDatabase = database) }.isFailure)
         } finally {
+            LocalBattleMonitorStore.clear()
             val helper = LocalStzbRepository::class.java.getDeclaredField("dbHelper").apply { isAccessible = true }
             (helper.get(LocalStzbRepository) as? SQLiteOpenHelper)?.close()
             helper.set(LocalStzbRepository, null)

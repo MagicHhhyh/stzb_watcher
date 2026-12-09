@@ -45,9 +45,10 @@ fun BattlefieldOverlayContent(
 ) {
     var filters by remember { mutableStateOf(OverlayFilters()) }
     var editing by remember { mutableStateOf(false) }
+    var stateMenu by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val teams = filterOverlayTeams(state.teams, filters)
-    fun finishEditing() { editing = false; focus.clearFocus(); onSearchModeChange(false) }
+    fun finishEditing() { editing = false; stateMenu = false; focus.clearFocus(); onSearchModeChange(false) }
     if (collapsed) {
         Surface(
             modifier = dragHandleModifier.size(48.dp).semantics { contentDescription = "展开悬浮窗" }.clickable(onClickLabel = "展开悬浮窗", onClick = onExpand),
@@ -90,7 +91,16 @@ fun BattlefieldOverlayContent(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("筛选可组合，结果实时更新", color = Color(0xFFCBD5E1), fontSize = 10.sp, lineHeight = 13.sp)
+                    Box {
+                        Text("部队状态：${filters.armyState.ifBlank { "全部" }} ▾", color = Color(0xFF67E8F9),
+                            fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.clickable { stateMenu = true }.padding(vertical = 3.dp))
+                        DropdownMenu(expanded = stateMenu, onDismissRequest = { stateMenu = false }) {
+                            DropdownMenuItem(text = { Text("全部状态") }, onClick = { filters = filters.copy(armyState = ""); stateMenu = false })
+                            state.teams.map { it.stateText }.filter(String::isNotBlank).distinct().sorted().forEach { option ->
+                                DropdownMenuItem(text = { Text("仅$option") }, onClick = { filters = filters.copy(armyState = option); stateMenu = false })
+                            }
+                        }
+                    }
                     Text("完成", color = Color(0xFF67E8F9), modifier = Modifier.clickable { finishEditing() }.padding(horizontal = 12.dp))
                 }
             }

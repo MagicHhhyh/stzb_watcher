@@ -188,9 +188,8 @@ class AndroidLegacyBattlefieldSource(
 
     override fun lastEventAt(): Long? {
         val captured = LocalBattleMonitorStore.latest()?.let { normalizeEpochSeconds(it.capturedAt) }
-        val arrival = moves().maxOfOrNull { normalizeEpochSeconds(it.arriveTime) }
         val battle = battles().maxOfOrNull { normalizeEpochSeconds(it.time) }
-        return listOfNotNull(captured, arrival, battle).maxOrNull()
+        return listOfNotNull(captured, battle).maxOrNull()
     }
 
     override fun moves(): List<LocalTeamMove> = LocalBattleMonitorStore.latest()?.moves
@@ -209,7 +208,6 @@ class AndroidLegacyBattlefieldSource(
             captureRunning = captureRunning(),
             lastEventAt = listOfNotNull(
                 latest?.let { normalizeEpochSeconds(it.capturedAt) },
-                moves.maxOfOrNull { normalizeEpochSeconds(it.arriveTime) },
                 battles.maxOfOrNull { normalizeEpochSeconds(it.time) },
             ).maxOrNull(),
             moves = moves,

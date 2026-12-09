@@ -34,6 +34,14 @@ class OverlayFiltersTest {
         assertEquals(teams, filterOverlayTeams(teams, OverlayFilters()))
         assertEquals(3, teams.size)
     }
+    @Test fun armyStateFilterIsExactAndCombinesWithOtherFilters() {
+        assertEquals(listOf(1, 3), filterOverlayTeams(teams, OverlayFilters(armyState = "行军")).map { it.teamId })
+        assertEquals(listOf(2), filterOverlayTeams(teams, OverlayFilters(player = "青山", hero = "刘备", union = "盟乙", armyState = "驻守")).map { it.teamId })
+        assertTrue(filterOverlayTeams(teams, OverlayFilters(hero = "刘备", armyState = "行军")).isEmpty())
+        val going = teams[1].copy(stateText = "驻守前往")
+        assertTrue(filterOverlayTeams(listOf(going), OverlayFilters(armyState = "驻守")).isEmpty())
+        assertEquals(teams, filterOverlayTeams(teams, OverlayFilters()))
+    }
     @Test fun teamMappingKeepsCarriedSkillsAndStructuredUnion() {
         val hero = BattlefieldHero("大营", 1, 1, "刘备", 40, 1, listOf(BattlefieldSkill("战必断金", 10)))
         val presentation = BattlefieldTeamPresentation(1, listOf(hero), "", "10,20", "", "行军", "", "", null, null)

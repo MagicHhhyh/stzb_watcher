@@ -17,10 +17,12 @@ import com.local.stzb.domain.battlefield.EventTarget
 object BattlefieldEventMapper {
     fun fromMove(move: LocalTeamMove, insight: Local13A2TeamInsight = Local13A2TeamInsight.empty()): BattlefieldEvent {
         val arriveAt = normalizeEpochSeconds(move.arriveTime)
+        val displayArrival = arriveAt.takeIf { it > 0 && move.moveType in 1..4 }
         val lineup = insight.lineup.heroes.sortedBy { it.pos }
         return BattlefieldEvent(
             id = "march:${move.teamId}:$arriveAt",
-            occurredAt = maxOf(normalizeEpochSeconds(move.startTime), arriveAt),
+            occurredAt = move.observedAt.takeIf { it > 0 }?.let(::normalizeEpochSeconds)
+                ?: maxOf(normalizeEpochSeconds(move.startTime), arriveAt),
             category = EventCategory.MARCH,
             priority = EventPriority.NORMAL,
             title = listOf(move.ownerName.ifBlank { "未知玩家" }, move.ownerUnion)
@@ -58,7 +60,7 @@ object BattlefieldEventMapper {
                 armyHeroType = move.armyHeroType,
                 stateText = armyStateText(move.moveType),
                 destinationText = location(move.toXy, move.toWid),
-                arrivalAt = arriveAt,
+                arrivalAt = displayArrival,
             ),
             teamPresentation = lineup.takeIf { it.isNotEmpty() }?.let { heroes ->
                 BattlefieldTeamPresentation(
@@ -81,8 +83,9 @@ object BattlefieldEventMapper {
                     recordText = if (insight.stats.battles > 0) {
                         "${insight.stats.battles}战 ${insight.stats.wins}胜${insight.stats.draws}平${insight.stats.loses}负 · 胜率 ${"%.1f".format(insight.stats.winRate)}%"
                     } else "暂无历史战绩",
-                    arrivalText = "到达 ${formatEventTime(arriveAt)}",
-                    arrivalAt = arriveAt,
+                    arrivalText = displayArrival?.let { "到达 ${formatEventTime(it)}" }
+                        ?: if (move.moveType in 1..4) "到达时间未知" else "无行军到达时间",
+                    arrivalAt = displayArrival,
                     winRate = insight.stats.winRate.takeIf { insight.stats.battles > 0 },
                 )
             },
@@ -129,9 +132,12 @@ object BattlefieldEventMapper {
     private fun armyStateText(state: Int): String = when (state) {
         0 -> "已移除"
         1 -> "行军"
-        2 -> "驻守"
-        5 -> "驻扎"
-        25 -> "调动"
+        2 -> "驻守前往"
+        3 -> "增援前往"
+        4 -> "返回中"
+        5 -> "驻守"
+        6 -> "增援"
+        25 -> "停留"
         else -> "状态 $state"
     }
 
