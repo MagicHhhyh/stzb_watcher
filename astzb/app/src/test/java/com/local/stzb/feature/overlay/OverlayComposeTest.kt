@@ -53,6 +53,19 @@ class OverlayComposeTest {
             assertTrue(bounds.height <= 341 * density)
             compose.onNodeWithText("完成").performClick()
             assertFalse(editing)
+            compose.onNodeWithContentDescription("搜索与同盟筛选").performClick()
+            compose.onNodeWithText("到达时间：不限").performClick()
+            compose.onNodeWithText("最少剩余秒").performTextInput("120")
+            compose.onNodeWithText("最多剩余秒").performTextInput("30")
+            compose.onNodeWithText("应用区间").assertIsNotEnabled()
+            compose.onNodeWithText("最少剩余秒").performTextReplacement("30")
+            compose.onNodeWithText("最多剩余秒").performTextReplacement("120")
+            compose.onNodeWithText("应用区间").performClick()
+            compose.onNodeWithText("剩余 30～120 秒").assertIsDisplayed()
+            compose.onNodeWithTag("overlay-team-1").assertDoesNotExist()
+            compose.onNodeWithText("剩余 30～120 秒").performClick()
+            compose.onNodeWithText("不限").performClick()
+            compose.onNodeWithTag("overlay-team-1").assertIsDisplayed()
         } finally { controller.pause().stop().destroy() }
     }
 }

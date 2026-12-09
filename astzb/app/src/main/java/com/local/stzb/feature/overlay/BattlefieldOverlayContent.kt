@@ -30,6 +30,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.local.stzb.feature.battlefield.ArrivalWindowEditor
+import com.local.stzb.feature.battlefield.arrivalFilterClock
 
 @Composable
 fun BattlefieldOverlayContent(
@@ -46,8 +48,10 @@ fun BattlefieldOverlayContent(
     var filters by remember { mutableStateOf(OverlayFilters()) }
     var editing by remember { mutableStateOf(false) }
     var stateMenu by remember { mutableStateOf(false) }
+    var editingTime by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
-    val teams = filterOverlayTeams(state.teams, filters)
+    val now = arrivalFilterClock(filters.arrival.active)
+    val teams = filterOverlayTeams(state.teams, filters, now)
     fun finishEditing() { editing = false; stateMenu = false; focus.clearFocus(); onSearchModeChange(false) }
     if (collapsed) {
         Surface(
@@ -78,6 +82,14 @@ fun BattlefieldOverlayContent(
                 IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) { Icon(Icons.Outlined.Close, "关闭悬浮窗", tint = Color.White, modifier = Modifier.size(18.dp)) }
             }
             if (editing) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(if (editingTime) "← 其他筛选" else filters.arrival.label, color = Color(0xFF67E8F9),
+                        fontSize = 11.sp, modifier = Modifier.clickable { editingTime = !editingTime })
+                    if (editingTime) Text("完成", color = Color(0xFF67E8F9), modifier = Modifier.clickable { finishEditing() })
+                }
+                if (editingTime) {
+                    ArrivalWindowEditor(filters.arrival) { filters = filters.copy(arrival = it); editingTime = false }
+                } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     OutlinedTextField(filters.player, { filters = filters.copy(player = it) }, label = { Text("玩家名", fontSize = 11.sp, lineHeight = 14.sp) },
                         modifier = Modifier.weight(1f), singleLine = true, textStyle = LocalTextStyle.current.copy(fontSize = 12.sp, lineHeight = 15.sp))
@@ -102,6 +114,7 @@ fun BattlefieldOverlayContent(
                         }
                     }
                     Text("完成", color = Color(0xFF67E8F9), modifier = Modifier.clickable { finishEditing() }.padding(horizontal = 12.dp))
+                }
                 }
             }
             if (teams.isEmpty()) {

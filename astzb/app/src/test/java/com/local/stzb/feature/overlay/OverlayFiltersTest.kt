@@ -42,6 +42,13 @@ class OverlayFiltersTest {
         assertTrue(filterOverlayTeams(listOf(going), OverlayFilters(armyState = "驻守")).isEmpty())
         assertEquals(teams, filterOverlayTeams(teams, OverlayFilters()))
     }
+    @Test fun arrivalRangeCombinesWithPlayerStateAndUpdatesOverTime() {
+        val moving = teams[0].copy(arrivalAt = 1060)
+        val filter = OverlayFilters(player = "青山", hero = "太史", union = "盟甲", armyState = "行军", arrival = ArrivalWindow(30, 120))
+        assertEquals(listOf(moving), filterOverlayTeams(listOf(moving, teams[1]), filter, 1000))
+        assertTrue(filterOverlayTeams(listOf(moving), filter, 1031).isEmpty())
+        assertTrue(filterOverlayTeams(listOf(moving.copy(arrivalAt = null)), filter, 1000).isEmpty())
+    }
     @Test fun teamMappingKeepsCarriedSkillsAndStructuredUnion() {
         val hero = BattlefieldHero("大营", 1, 1, "刘备", 40, 1, listOf(BattlefieldSkill("战必断金", 10)))
         val presentation = BattlefieldTeamPresentation(1, listOf(hero), "", "10,20", "", "行军", "", "", null, null)

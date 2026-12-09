@@ -22,6 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.FilterChip
 import com.local.stzb.domain.battlefield.EventCategory
+import com.local.stzb.domain.battlefield.ArrivalWindow
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -101,7 +103,10 @@ private fun BattlefieldContent(
 ) {
     val listState = rememberLazyListState()
     var armyState by remember { mutableStateOf("") }
-    val visibleEvents = filterBattlefieldArmyState(snapshot.events, armyState)
+    var arrival by remember { mutableStateOf(ArrivalWindow()) }
+    var editingTime by remember { mutableStateOf(false) }
+    val now = arrivalFilterClock(arrival.active)
+    val visibleEvents = filterBattlefieldArmyState(snapshot.events, armyState, arrival, now)
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -121,6 +126,12 @@ private fun BattlefieldContent(
                         }
                 }
             }
+            item("arrival-window") {
+                Column {
+                    TextButton(onClick = { editingTime = !editingTime }) { Text(arrival.label + " · 设置") }
+                    if (editingTime) ArrivalWindowEditor(arrival) { arrival = it; editingTime = false }
+                }
+            }
             if (snapshot.bufferedEventCount > 0) {
                 item("buffered") {
                     NewEventsButton(snapshot.bufferedEventCount, onClick = {
@@ -131,7 +142,7 @@ private fun BattlefieldContent(
             if (visibleEvents.isEmpty()) {
                 item {
                     Text(
-                        if (armyState.isNotBlank()) "没有匹配的部队，请切换部队状态或选择全部。"
+                        if (armyState.isNotBlank() || arrival.active) "没有匹配的部队，请调整部队状态或到达时间区间。"
                         else if (snapshot.capture.running) "尚未收到可显示的战场动态。请切回游戏打开或移动地图，等待完整地图数据；也请检查动态筛选是否隐藏了内容。"
                         else "抓包尚未运行。请在抓包启动台选择游戏并授权，然后在游戏打开地图。",
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -154,5 +165,9 @@ private fun BattlefieldContent(
     }
 }
 
-internal fun filterBattlefieldArmyState(events: List<BattlefieldEvent>, state: String): List<BattlefieldEvent> =
-    if (state.isBlank()) events else events.filter { it.category == EventCategory.MARCH && it.teamContext?.stateText == state }
+internal fun filterBattlefieldArmyState(events: List<BattlefieldEvent>, state: String,
+    arrival: ArrivalWindow = ArrivalWindow(), nowSeconds: Long = System.currentTimeMillis() / 1000,
+): List<BattlefieldEvent> = events.filter {
+    (state.isBlank() || (it.category == EventCategory.MARCH && it.teamContext?.stateText == state)) &&
+        (!arrival.active || (it.category == EventCategory.MARCH && arrival.matches(it.teamContext?.arrivalAt, nowSeconds)))
+}

@@ -15,5 +15,8 @@ class BattlefieldArmyStateFilterTest {
         assertEquals(listOf(going), filterBattlefieldArmyState(events, "驻守前往"))
         assertTrue(filterBattlefieldArmyState(events, "返回中").isEmpty())
         assertEquals(events, filterBattlefieldArmyState(events, ""))
+        val arriving = going.copy(teamContext = going.teamContext!!.copy(arrivalAt = 1060))
+        assertEquals(listOf(arriving), filterBattlefieldArmyState(listOf(arriving, battle), "驻守前往", ArrivalWindow(30, 120), 1000))
+        assertTrue(filterBattlefieldArmyState(listOf(arriving, battle), "驻守前往", ArrivalWindow(30, 120), 1031).isEmpty())
     }
 }
