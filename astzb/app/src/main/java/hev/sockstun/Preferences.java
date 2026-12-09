@@ -22,6 +22,7 @@ public class Preferences {
     public static final String REMOTE_DNS = "RemoteDNS";
     public static final String APPS = "Apps";
     public static final String ENABLE = "Enable";
+    public static final String AUTO_CAPTURE = "AutoCapture";
 
     private final SharedPreferences prefs;
 
@@ -139,6 +140,14 @@ public class Preferences {
 
     public boolean getEnable() {
         return prefs.getBoolean(ENABLE, false);
+    }
+
+    public boolean getAutoCapture() {
+        return prefs.getBoolean(AUTO_CAPTURE, true);
+    }
+
+    public void setAutoCapture(boolean enabled) {
+        prefs.edit().putBoolean(AUTO_CAPTURE, enabled).apply();
     }
 
     public void setEnable(boolean enable) {

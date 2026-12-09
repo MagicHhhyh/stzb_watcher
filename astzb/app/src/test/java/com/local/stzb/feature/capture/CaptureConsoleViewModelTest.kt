@@ -24,6 +24,77 @@ class CaptureConsoleViewModelTest {
     @Before fun setup() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
+    @Test fun restoresSavedTargetOnceAndOnlyStartsAfterVpnApproval() = runTest {
+        val controller = FakeCaptureController().apply {
+            runtime.value = CaptureRuntime(targetPackage = "com.netease.stzb.netease")
+        }
+        val viewModel = viewModel(controller)
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.requestVpnPermission)
+        assertTrue(controller.starts.isEmpty())
+        viewModel.onIntent(CaptureConsoleIntent.VpnPermissionHandled)
+        controller.runtime.value = controller.runtime.value.copy(packetCount = 1)
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.requestVpnPermission)
+        viewModel.onIntent(CaptureConsoleIntent.StartApproved)
+        viewModel.onIntent(CaptureConsoleIntent.StartApproved)
+        advanceUntilIdle()
+        assertEquals(listOf("com.netease.stzb.netease"), controller.starts)
+    }
+
+    @Test fun disabledRunningMissingTargetOrMissingNativeNeverAutostart() = runTest {
+        val snapshots = listOf(
+            CaptureRuntime(targetPackage = "game", autoStartEnabled = false),
+            CaptureRuntime(targetPackage = "game", running = true),
+            CaptureRuntime(targetPackage = "game", nativeReady = false),
+            CaptureRuntime(targetPackage = ""),
+        )
+        snapshots.forEach { snapshot ->
+            val controller = FakeCaptureController().apply { runtime.value = snapshot }
+            val viewModel = viewModel(controller)
+            advanceUntilIdle()
+            assertFalse(viewModel.state.value.requestVpnPermission)
+            assertTrue(controller.starts.isEmpty())
+        }
+    }
+
+    @Test fun cancelledPermissionAndLateApprovalAfterStopCannotStartCapture() = runTest {
+        val controller = FakeCaptureController().apply {
+            runtime.value = CaptureRuntime(targetPackage = "game")
+        }
+        val viewModel = viewModel(controller)
+        advanceUntilIdle()
+        viewModel.onIntent(CaptureConsoleIntent.Message("已取消 VPN 授权"))
+        viewModel.onIntent(CaptureConsoleIntent.StartApproved)
+        advanceUntilIdle()
+        assertTrue(controller.starts.isEmpty())
+        viewModel.onIntent(CaptureConsoleIntent.RequestStart)
+        viewModel.onIntent(CaptureConsoleIntent.Stop)
+        advanceUntilIdle()
+        viewModel.onIntent(CaptureConsoleIntent.StartApproved)
+        advanceUntilIdle()
+        assertTrue(controller.starts.isEmpty())
+    }
+
+    @Test fun stopDisablesFutureRestoreAndExplicitToggleCanRestart() = runTest {
+        val controller = FakeCaptureController().apply {
+            runtime.value = CaptureRuntime(targetPackage = "game", running = true)
+        }
+        val viewModel = viewModel(controller)
+        advanceUntilIdle()
+        viewModel.onIntent(CaptureConsoleIntent.Stop)
+        advanceUntilIdle()
+        assertFalse(viewModel.state.value.autoStartEnabled)
+        assertFalse(controller.runtime.value.autoStartEnabled)
+        val reopened = viewModel(controller)
+        advanceUntilIdle()
+        assertFalse(reopened.state.value.requestVpnPermission)
+        reopened.onIntent(CaptureConsoleIntent.SetAutoStart(true))
+        advanceUntilIdle()
+        assertTrue(reopened.state.value.requestVpnPermission)
+        assertTrue(controller.runtime.value.autoStartEnabled)
+    }
+
     @Test fun mapsRuntimeAndFiltersWholeProtocolIds() = runTest {
         val evidence = CaptureEvidence.from(
             nativeReady = true,
@@ -90,7 +161,13 @@ class CaptureConsoleViewModelTest {
         override fun observe(): Flow<CaptureRuntime> = runtime
         override suspend fun installedApps(): List<InstalledApp> = emptyList()
         override suspend fun start(targetPackage: String) { starts += targetPackage }
-        override suspend fun stop() { stops++ }
+        override suspend fun stop() {
+            stops++
+            runtime.value = runtime.value.copy(running = false, autoStartEnabled = false)
+        }
+        override suspend fun setAutoStartEnabled(enabled: Boolean) {
+            runtime.value = runtime.value.copy(autoStartEnabled = enabled)
+        }
         override suspend fun clear() { clears++ }
         override suspend fun prepareExport(kind: CaptureExportKind): CaptureExport? = null
     }

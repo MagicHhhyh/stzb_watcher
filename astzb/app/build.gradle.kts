@@ -41,8 +41,8 @@ android {
         applicationId = "com.local.stzb.random"
         minSdk = 33
         targetSdk = 35
-        versionCode = 10004
-        versionName = "1.0.2"
+        versionCode = 10005
+        versionName = "1.0.3"
         buildConfigField("boolean", "PERSONAL_USE", "false")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

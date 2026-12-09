@@ -21,6 +21,7 @@ data class CaptureRuntime(
         stopped = false,
         networkRestored = false,
     ),
+    val autoStartEnabled: Boolean = true,
 )
 
 enum class CaptureExportKind { STZB, DATABASE, DIAGNOSTICS, EVIDENCE }
@@ -34,6 +35,7 @@ interface CaptureConsoleController {
     suspend fun stop()
     suspend fun clear()
     suspend fun prepareExport(kind: CaptureExportKind): CaptureExport?
+    suspend fun setAutoStartEnabled(enabled: Boolean) {}
 }
 
 data class CaptureConsoleUiState(
@@ -49,6 +51,7 @@ data class CaptureConsoleUiState(
     val requestVpnPermission: Boolean = false,
     val message: String? = null,
     val busy: Boolean = false,
+    val autoStartEnabled: Boolean = true,
     val evidence: CaptureEvidence = CaptureEvidence.from(
         nativeReady = true,
         vpnEstablished = false,
@@ -61,6 +64,7 @@ data class CaptureConsoleUiState(
 )
 
 sealed interface CaptureConsoleIntent {
+    data class SetAutoStart(val enabled: Boolean) : CaptureConsoleIntent
     data class SetProtocolFilter(val value: String) : CaptureConsoleIntent
     data class SelectApp(val app: InstalledApp) : CaptureConsoleIntent
     data object LoadApps : CaptureConsoleIntent

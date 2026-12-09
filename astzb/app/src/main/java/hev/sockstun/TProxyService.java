@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat;
 
 import com.example.myapplication.MainActivity;
 import com.example.myapplication.R;
+import com.example.myapplication.LocalSocksCaptureServer;
 import com.local.stzb.auth.AuthEntryGuard;
 
 import java.io.File;
@@ -32,6 +33,11 @@ public class TProxyService extends VpnService {
     public static final String ACTION_DISCONNECT = "hev.sockstun.DISCONNECT";
 
     private static boolean nativeReady = false;
+    private static volatile boolean tunnelRunning = false;
+
+    public static boolean isRunning() {
+        return tunnelRunning;
+    }
 
     static {
         try {
@@ -57,6 +63,13 @@ public class TProxyService extends VpnService {
             stopTunnel();
             return START_NOT_STICKY;
         }
+        // 进程被系统回收后，仅重启 VPN 而没有本机 SOCKS 服务会阻断游戏网络。
+        // 等待助手完成初始化并恢复完整链路，不建立指向失效端口的隧道。
+        if (!LocalSocksCaptureServer.isRunning()) {
+            new Preferences(this).setEnable(false);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         startTunnel();
         return START_STICKY;
     }
@@ -67,10 +80,18 @@ public class TProxyService extends VpnService {
         super.onRevoke();
     }
 
+    @Override
+    public void onDestroy() {
+        stopTunnel();
+        super.onDestroy();
+    }
+
     private void startTunnel() {
         if (tunFd != null) {
             return;
         }
+        tunnelRunning = false;
+        new Preferences(this).setEnable(false);
         if (!nativeReady) {
             stopSelf();
             return;
@@ -139,16 +160,18 @@ public class TProxyService extends VpnService {
 
         TProxyStartService(confFile.getAbsolutePath(), tunFd.getFd());
         prefs.setEnable(true);
+        tunnelRunning = true;
         startForegroundCompat();
     }
 
     private void stopTunnel() {
+        tunnelRunning = false;
+        new Preferences(this).setEnable(false);
         if (tunFd == null) {
             stopSelf();
             return;
         }
 
-        new Preferences(this).setEnable(false);
         stopForeground(STOP_FOREGROUND_REMOVE);
         TProxyStopService();
 

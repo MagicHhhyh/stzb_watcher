@@ -31,9 +31,12 @@ import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -151,6 +154,10 @@ fun StzbApp(
     val scoreState by scoreViewModel.state.collectAsStateWithLifecycle()
     val overlayRunning by OverlayServiceState.running.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val captureMessages = remember { SnackbarHostState() }
+    LaunchedEffect(captureState.message) {
+        captureState.message?.takeIf { it.isNotBlank() }?.let { captureMessages.showSnackbar(it) }
+    }
     val scope = rememberCoroutineScope()
     var pendingExport by remember { mutableStateOf<CaptureExport?>(null) }
     var selectedBattlefieldEvent by remember { mutableStateOf<BattlefieldEvent?>(null) }
@@ -170,6 +177,19 @@ fun StzbApp(
         if (result.resultCode == Activity.RESULT_OK) captureViewModel.onIntent(CaptureConsoleIntent.StartApproved)
         else captureViewModel.onIntent(CaptureConsoleIntent.Message("已取消 VPN 授权"))
     }
+    // 全局处理，首页打开时也能恢复抓包，不要求用户先进入抓包启动台。
+    LaunchedEffect(captureState.requestVpnPermission, captureState.busy) {
+        if (captureState.requestVpnPermission && !captureState.busy) {
+            captureViewModel.onIntent(CaptureConsoleIntent.VpnPermissionHandled)
+            try {
+                val permission = VpnService.prepare(context)
+                if (permission == null) captureViewModel.onIntent(CaptureConsoleIntent.StartApproved)
+                else vpnLauncher.launch(permission)
+            } catch (error: Exception) {
+                captureViewModel.onIntent(CaptureConsoleIntent.Message("无法恢复抓包：${error.message}"))
+            }
+        }
+    }
     val overlayPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (Settings.canDrawOverlays(context)) BattlefieldOverlayService.start(context)
     }
@@ -184,6 +204,7 @@ fun StzbApp(
     MacGlassBackground(modifier = modifier) {
         Scaffold(
             containerColor = Color.Transparent,
+            snackbarHost = { SnackbarHost(captureMessages) },
             bottomBar = {
                 if (currentRoute !in setOf("simulator", "simulator-log")) {
                     MacGlassNavigationDock(

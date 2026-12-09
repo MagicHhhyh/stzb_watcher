@@ -41,7 +41,7 @@ class AndroidCaptureConsoleController(private val context: Context) : CaptureCon
 
     override fun observe(): Flow<CaptureRuntime> = callbackFlow {
         fun publish(logs: List<String> = PacketLogStore.snapshot()) {
-            val running = preferences.enable || LocalSocksCaptureServer.isRunning() || CaptureVpnService.isRunning
+            val running = (TProxyService.isRunning() && LocalSocksCaptureServer.isRunning()) || CaptureVpnService.isRunning
             if (sessionStarted && preferences.enable) sessionVpnEstablished = true
             trySend(CaptureRuntime(
                 running = running,
@@ -49,9 +49,10 @@ class AndroidCaptureConsoleController(private val context: Context) : CaptureCon
                 socksHost = preferences.socksAddress,
                 socksPort = preferences.socksPort,
                 packetCount = LocalStzbPacketStore.snapshot().size,
-                targetPackage = preferences.apps.firstOrNull().orEmpty(),
+                targetPackage = preferences.apps.singleOrNull().orEmpty(),
                 logs = logs,
                 evidence = currentEvidence(),
+                autoStartEnabled = preferences.autoCapture,
             ))
         }
         val listener: (List<String>) -> Unit = ::publish
@@ -80,6 +81,7 @@ class AndroidCaptureConsoleController(private val context: Context) : CaptureCon
         require(targetPackage.isNotBlank()) { "请先选择目标 App" }
         check(TProxyService.isNativeReady()) { "抓包 native 组件不可用" }
         context.packageManager.getApplicationInfo(targetPackage, android.content.pm.PackageManager.ApplicationInfoFlags.of(0))
+        if (TProxyService.isRunning() && LocalSocksCaptureServer.isRunning() && preferences.apps == setOf(targetPackage)) return
         sessionStarted = true
         sessionVpnEstablished = false
         sessionStopped = false
@@ -101,12 +103,14 @@ class AndroidCaptureConsoleController(private val context: Context) : CaptureCon
             udpInTcp = false
             remoteDns = true
             apps = setOf(targetPackage)
+            autoCapture = true
         }
         context.startForegroundService(Intent(context, TProxyService::class.java).setAction(TProxyService.ACTION_CONNECT))
         PacketLogStore.add("启动本机 STZB 抓包桥接：target=$targetPackage, tun2socks -> 127.0.0.1:$port")
     }
 
     override suspend fun stop() {
+        preferences.autoCapture = false
         context.stopService(Intent(context, CaptureVpnService::class.java))
         context.startService(Intent(context, TProxyService::class.java).setAction(TProxyService.ACTION_DISCONNECT))
         LocalSocksCaptureServer.stop()
@@ -117,6 +121,10 @@ class AndroidCaptureConsoleController(private val context: Context) : CaptureCon
         sessionStopped = !preferences.enable && !LocalSocksCaptureServer.isRunning()
         sessionNetworkRestored = sessionStopped && hasInternetNetwork()
         PacketLogStore.add("已请求停止抓取服务")
+    }
+
+    override suspend fun setAutoStartEnabled(enabled: Boolean) {
+        preferences.autoCapture = enabled
     }
 
     override suspend fun clear() {

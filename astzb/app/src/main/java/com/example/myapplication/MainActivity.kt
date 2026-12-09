@@ -89,6 +89,7 @@ class MainActivity : AppCompatActivity() {
             requestVpnAndStartBridge()
         }
         findViewById<Button>(R.id.btnStop).setOnClickListener {
+            Preferences(this).autoCapture = false
             stopService(Intent(this, CaptureVpnService::class.java))
             val tproxyIntent = Intent(this, TProxyService::class.java).apply {
                 action = TProxyService.ACTION_DISCONNECT
@@ -224,6 +225,7 @@ class MainActivity : AppCompatActivity() {
 
         val prefs = Preferences(this)
         prefs.setSocksAddress(socksHost)
+        prefs.autoCapture = true
         prefs.setSocksPort(socksPort)
         prefs.setSocksUdpAddress("")
         prefs.setSocksUsername("")

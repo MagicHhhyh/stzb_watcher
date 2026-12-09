@@ -61,7 +61,7 @@ class StzbApplication : Application() {
     val intelRepository: IntelRepository get() = LegacyIntelRepository()
     val rankingRepository: RankingRepository get() = LegacyRankingRepository()
     val teamsRepository: TeamsRepository get() = LegacyTeamsRepository()
-    val captureConsoleController: CaptureConsoleController get() = AndroidCaptureConsoleController(this)
+    val captureConsoleController: CaptureConsoleController by lazy { AndroidCaptureConsoleController(this) }
 
     fun profileSnapshot(): ProfileSnapshot = profileManager.ensureDefault()
 

@@ -24,7 +24,6 @@ fun CaptureConsoleScreen(
     modifier: Modifier = Modifier,
 ) {
     var appDialog by remember { mutableStateOf(false) }
-    LaunchedEffect(state.requestVpnPermission) { if (state.requestVpnPermission) onRequestVpnPermission() }
     if (appDialog) AppPicker(state.apps, { onIntent(CaptureConsoleIntent.SelectApp(it)); appDialog = false }, { appDialog = false })
 
     LazyColumn(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -53,6 +52,14 @@ fun CaptureConsoleScreen(
                 title = "抓包控制",
                 supporting = "目标 App / 启停控制 / 权限触发",
             ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("打开助手时自动抓包")
+                        Text("恢复上次选定的游戏；首次需确认 VPN 授权", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = state.autoStartEnabled, enabled = !state.busy,
+                        onCheckedChange = { onIntent(CaptureConsoleIntent.SetAutoStart(it)) })
+                }
                 OutlinedTextField(
                     value = state.selectedApp?.let { "${it.label}\n${it.packageName}" }.orEmpty(),
                     onValueChange = {},
@@ -68,7 +75,7 @@ fun CaptureConsoleScreen(
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { onIntent(CaptureConsoleIntent.RequestStart) },
-                        enabled = state.selectedApp != null && state.nativeReady && !state.busy,
+                        enabled = state.selectedApp != null && state.nativeReady && !state.busy && !state.running,
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) { Text("启动抓包") }
                     OutlinedButton(
