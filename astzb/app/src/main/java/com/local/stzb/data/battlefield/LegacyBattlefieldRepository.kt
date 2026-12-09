@@ -15,6 +15,7 @@ import com.local.stzb.domain.battlefield.CaptureStatus
 import com.local.stzb.domain.battlefield.EventCategory
 import com.local.stzb.domain.battlefield.EventTarget
 import hev.sockstun.Preferences
+import hev.sockstun.TProxyService
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -183,7 +184,7 @@ private fun Collection<BattlefieldEvent>.newestByPresentationKey(): List<Battlef
 class AndroidLegacyBattlefieldSource(
     private val preferences: Preferences,
 ) : LegacyBattlefieldSource {
-    override fun captureRunning(): Boolean = preferences.enable || LocalSocksCaptureServer.isRunning()
+    override fun captureRunning(): Boolean = TProxyService.isRunning() && LocalSocksCaptureServer.isRunning()
 
     override fun lastEventAt(): Long? {
         val captured = LocalBattleMonitorStore.latest()?.let { normalizeEpochSeconds(it.capturedAt) }

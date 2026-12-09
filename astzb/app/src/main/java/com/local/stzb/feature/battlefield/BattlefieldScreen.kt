@@ -112,6 +112,16 @@ private fun BattlefieldContent(
                     })
                 }
             }
+            if (snapshot.events.isEmpty()) {
+                item {
+                    Text(
+                        if (snapshot.capture.running) "尚未收到可显示的战场动态。请切回游戏打开或移动地图，等待完整地图数据；也请检查动态筛选是否隐藏了内容。"
+                        else "抓包尚未运行。请在抓包启动台选择游戏并授权，然后在游戏打开地图。",
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             items(snapshot.events, key = { it.id }) { event ->
                 BattlefieldEventCard(event, onClick = { onEventClick(event) })
             }

@@ -12,12 +12,14 @@ object LocalBattleMonitorParser {
             plainText = packet.preview,
             sourceLabel = packet.streamName.ifBlank { packet.msgId },
         ) ?: run {
-            PacketLogStore.add("${packet.msgId} 本机解析失败：payload 不是 31 槽世界场景列表")
+            PacketLogStore.add("${packet.msgId} 本机解析失败：payload 不是有效的 31/34 槽世界场景列表")
             return
         }
         val published = LocalBattleMonitorStore.update(parsed, packet.msgId)
         if (published) {
             LocalBattleMonitorStore.latest()?.let { LocalStzbRepository.saveBattleMonitor(it, packet.msgId) }
+        } else if (packet.msgId == "5028" && !LocalBattleMonitorStore.hasBaseline()) {
+            PacketLogStore.add("5028 等待完整地图基线：请在游戏打开或移动地图，接收完整5026后显示部队")
         }
         PacketLogStore.add(
             "${packet.msgId} 本机监控：teams=${parsed.teamIds.size} moves=${parsed.moves.size} users=${parsed.subjects.size} deleted=${parsed.deletedTeamIds.size} marker=${parsed.marker}"
@@ -26,7 +28,13 @@ object LocalBattleMonitorParser {
 
     internal fun parse(raw: String, plainText: String = "", sourceLabel: String = ""): LocalBattleMonitorSnapshot? {
         val data = parseJsonArray(raw) ?: return null
-        if (data.length() != WORLD_SCENE_SLOT_COUNT) return null
+        if (data.length() !in WORLD_SCENE_SLOT_COUNTS) return null
+        if (data.length() == 34) {
+            // 与 PC 34 槽兼容规则相同：公共字段位置不变，未知尾部槽位仅保留原值。
+            if (listOf(1, 3, 6, 14, 15, 21, 22, 23, 29).any { data.opt(it) !is JSONObject }) return null
+            if (listOf(7, 9, 11).any { data.opt(it) !is JSONArray }) return null
+            if (data.opt(18) !is Int && data.opt(18) !is Long) return null
+        }
         val subjects = linkedMapOf<Int, LocalSubject>()
         val mapStates = linkedMapOf<Int, LocalMapState>()
         val moves = mutableListOf<LocalTeamMove>()
@@ -107,9 +115,6 @@ object LocalBattleMonitorParser {
             }
         }
 
-        if (teamIds.isEmpty() && mapStates.isNotEmpty()) {
-            teamIds += mapStates.keys
-        }
         val entities = buildList {
             addAll(genericEntities("strategy", data.opt(4)))
             addAll(genericEntities("nation_strategy", data.opt(5)))
@@ -202,7 +207,7 @@ object LocalBattleMonitorParser {
             },
             blockShipIds = blockMemberships(data.optJSONObject(22)),
             blockAssistArmyIds = blockMemberships(data.optJSONObject(23)),
-            slotPayloads = (0 until WORLD_SCENE_SLOT_COUNT).associateWith { index ->
+            slotPayloads = (0 until data.length()).associateWith { index ->
                 data.opt(index)?.toString() ?: "null"
             },
         )
@@ -259,7 +264,7 @@ object LocalBattleMonitorParser {
         return "${wid / 10000},${wid % 10000}"
     }
 
-    private const val WORLD_SCENE_SLOT_COUNT = 31
+    private val WORLD_SCENE_SLOT_COUNTS = setOf(31, 34)
     private const val MAP_USERS_SLOT = 1
     private const val ARMIES_SLOT = 6
     private const val DELETED_ARMIES_SLOT = 7
@@ -498,6 +503,9 @@ object LocalBattleMonitorStore {
 
     @Synchronized
     fun latest(): LocalBattleMonitorSnapshot? = latest
+
+    @Synchronized
+    fun hasBaseline(): Boolean = fullSnapshotMarker >= 0
 
     @Synchronized
     fun history(): List<LocalBattleMonitorSnapshot> = history.toList()
